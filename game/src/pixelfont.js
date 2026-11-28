@@ -67,8 +67,9 @@ export function pixelTextWidth(text, scale) {
 
 /**
  * Draw `text` with its top-left at (x, y). Options: scale (font pixel size),
- * color, shadowColor (drawn offset by one font pixel), align ('left'|'center'|'right'),
- * alpha. Returns the width drawn.
+ * color, shadowColor (drawn offset by one font pixel), outlineColor (drawn
+ * at the four one-pixel neighbours so type reads over busy art),
+ * align ('left'|'center'|'right'), alpha. Returns the width drawn.
  */
 export function drawPixelText(ctx, text, x, y, options = {}) {
   const scale = options.scale ?? 3;
@@ -82,18 +83,24 @@ export function drawPixelText(ctx, text, x, y, options = {}) {
 
   ctx.save();
   if (options.alpha !== undefined) ctx.globalAlpha = options.alpha;
-  const passes = options.shadowColor ? [options.shadowColor, color] : [color];
-  for (let pass = 0; pass < passes.length; pass += 1) {
-    ctx.fillStyle = passes[pass];
-    const offset = pass === 0 && passes.length === 2 ? scale : 0;
-    let cursorX = startX + offset;
+  const passes = [];
+  if (options.outlineColor) {
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      passes.push({ colour: options.outlineColor, dx: dx * scale, dy: dy * scale });
+    }
+  }
+  if (options.shadowColor) passes.push({ colour: options.shadowColor, dx: scale, dy: scale });
+  passes.push({ colour: color, dx: 0, dy: 0 });
+  for (const pass of passes) {
+    ctx.fillStyle = pass.colour;
+    let cursorX = startX + pass.dx;
     for (const ch of upper) {
       const glyph = GLYPHS[ch] ?? GLYPHS['?'];
       for (let row = 0; row < GLYPH_H; row += 1) {
         const line = glyph[row];
         for (let col = 0; col < GLYPH_W; col += 1) {
           if (line[col] === '#') {
-            ctx.fillRect(cursorX + col * scale, y + offset + row * scale, scale, scale);
+            ctx.fillRect(cursorX + col * scale, y + pass.dy + row * scale, scale, scale);
           }
         }
       }

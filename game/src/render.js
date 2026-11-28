@@ -1,13 +1,18 @@
 // All painting: a golden-hour farm at dusk in parallax layers, pixel-art
 // characters from sprites.js, chunky pixel type from pixelfont.js, and the
-// HUD and screens over the top. The logical field is 1280x720; the canvas is
-// scaled to the window with smoothing off so pixels stay crisp.
+// HUD and screens over the top. The logical field is 1280x720; the visible
+// window (VIEW) grows past it to match the window's aspect, so the scene
+// always fills the screen with no letterbox bars on any display shape.
+// Gameplay coordinates never change: the field stays centred in VIEW and
+// the extra room is filled with more sky, hills, props and ground.
 //
-// Enhanced art pass: the sky is pre-rendered per stage with banded dither,
-// a glowing sun and (in the kitchen yard) early stars; hills come in two
-// layers with a dithered rim-light crest; props carry plank seams, ladders,
-// rust and smoke; the ground has clumps, pebbles and per-stage dressing.
-// All of it is paint-only — the simulation in world.js is untouched.
+// Detail pass: the HUD sits in framed pixel panels with rivets and a
+// flag-tipped freedom bar, the title controls hang on a wooden sign, birds
+// cross the sky, the sun breathes a soft glow, a near foreground strip of
+// grass and stones scrolls past the camera, and the end screens get a
+// framed stats panel plus confetti (escaped) or scattered feathers
+// (caught). All of it is paint-only; the simulation in world.js is
+// untouched.
 
 import { FIELD, GOAL_METRES, PALETTE, STAGE_NAMES, STAGE_SKY, TURKEY } from './config.js';
 import { drawPixelText } from './pixelfont.js';
@@ -20,6 +25,11 @@ export const SCREEN_ESCAPED = 'escaped';
 
 const FARMER_W = 132;
 const FARMER_H = 90;
+
+// Widest logical view we will open up. Obstacles spawn at screenX 1810 in
+// field coordinates, so the right edge must stay below that or they would
+// pop into view mid-screen instead of walking in from the edge.
+const VIEW_MAX_W = 2300;
 
 /** Deterministic 0..1 hash of an integer, for stable parallax prop placement. */
 function hash(n) {
@@ -41,20 +51,61 @@ function mix(a, b, t) {
 export function createRenderer(canvas, sprites) {
   const ctx = canvas.getContext('2d');
   let viewScale = 1;
-  let viewX = 0;
-  let viewY = 0;
+  // The visible rectangle in field coordinates. Always covers the whole
+  // canvas; the 1280x720 field sits centred inside it.
+  let VIEW = { x0: 0, y0: 0, x1: FIELD.width, y1: FIELD.height };
+  let viewKey = '';
   let vignette = null;
+  let vignetteKey = '';
 
   function resize() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.floor(window.innerWidth * dpr);
     canvas.height = Math.floor(window.innerHeight * dpr);
-    viewScale = Math.min(canvas.width / FIELD.width, canvas.height / FIELD.height);
-    viewX = (canvas.width - FIELD.width * viewScale) / 2;
-    viewY = (canvas.height - FIELD.height * viewScale) / 2;
+    const aspect = canvas.width / canvas.height;
+    const fieldAspect = FIELD.width / FIELD.height;
+    let vw;
+    let vh;
+    if (aspect >= fieldAspect) {
+      // Wider than 16:9: keep the full field height, open up the sides.
+      vh = FIELD.height;
+      vw = vh * aspect;
+      if (vw > VIEW_MAX_W) {
+        // Extremely wide (32:9 and beyond): cap the width and let the top
+        // of the sky crop instead. The ground stays anchored to the
+        // bottom edge, so nothing playable is ever cut.
+        vw = VIEW_MAX_W;
+        vh = vw / aspect;
+      }
+    } else {
+      // Taller than 16:9 (portrait phones included): keep the full field
+      // width, open up more sky above and more ground below. The ground
+      // line sits at 62% of the view height so the extra room reads as
+      // sky (clouds, birds, stars) rather than dead dirt.
+      vw = FIELD.width;
+      vh = vw / aspect;
+    }
+    viewScale = canvas.width / vw;
+    const ox = (vw - FIELD.width) / 2;
+    if (vh >= FIELD.height) {
+      const y0 = -(vh * 0.62 - FIELD.groundY);
+      VIEW = { x0: -ox, y0, x1: FIELD.width + ox, y1: y0 + vh };
+    } else {
+      VIEW = { x0: -ox, y0: FIELD.height - vh, x1: FIELD.width + ox, y1: FIELD.height };
+    }
+    viewKey = `${Math.round(VIEW.x1 - VIEW.x0)}x${Math.round(VIEW.y1 - VIEW.y0)}`;
+    skyCache = [null, null, null];
   }
   window.addEventListener('resize', resize);
-  resize();
+
+  /** Map a title/end-screen layout y (authored for the 720 field) into the
+   * current view: centred when there is spare height, compressed when the
+   * view is shorter than the field. */
+  function uiY(y) {
+    const viewH = VIEW.y1 - VIEW.y0;
+    const s = Math.min(1, viewH / FIELD.height);
+    return VIEW.y0 + (viewH - FIELD.height * s) / 2 + y * s;
+  }
 
   function rect(x, y, w, h, colour) {
     ctx.fillStyle = colour;
@@ -63,10 +114,10 @@ export function createRenderer(canvas, sprites) {
 
   // ---- background layers -------------------------------------------------
 
-  // The sky is baked once per stage: banded dither instead of a smooth
-  // gradient (pixel-art appropriate), a glowing low sun with a bright core,
-  // and early stars once the kitchen yard gets dark.
-  const skyCache = [null, null, null];
+  // The sky is baked once per stage and view size: banded dither instead of
+  // a smooth gradient (pixel-art appropriate), a glowing low sun with a
+  // bright core, and early stars once the kitchen yard gets dark.
+  let skyCache = [null, null, null];
 
   function skyColourAt(sky, t) {
     return t < 0.55 ? mix(sky.top, sky.mid, t / 0.55) : mix(sky.mid, sky.low, (t - 0.55) / 0.45);
@@ -75,22 +126,27 @@ export function createRenderer(canvas, sprites) {
   function buildSky(stage) {
     const sky = STAGE_SKY[stage];
     const c = document.createElement('canvas');
-    c.width = FIELD.width;
-    c.height = FIELD.groundY;
+    c.width = Math.ceil(VIEW.x1 - VIEW.x0);
+    c.height = Math.ceil(FIELD.groundY - VIEW.y0);
     const g = c.getContext('2d');
     const bandH = 12;
-    for (let y = 0; y < FIELD.groundY; y += bandH) {
-      g.fillStyle = skyColourAt(sky, y / FIELD.groundY);
-      g.fillRect(0, y, FIELD.width, bandH);
-      // Checker dither of the next band's colour along the seam.
-      g.fillStyle = skyColourAt(sky, Math.min(1, (y + bandH) / FIELD.groundY));
-      for (let x = ((y / bandH) % 2) * 6; x < FIELD.width; x += 12) {
-        g.fillRect(x, y + bandH - 6, 6, 6);
+    for (let y = VIEW.y0; y < FIELD.groundY; y += bandH) {
+      const t = Math.min(1, Math.max(0, y / FIELD.groundY));
+      g.fillStyle = skyColourAt(sky, t);
+      g.fillRect(0, y - VIEW.y0, c.width, bandH);
+      // Checker dither of the next band's colour along the seam. Skipped
+      // above the field (y < 0), where the colour is flat top-of-sky and
+      // the checker would read as a mesh on tall screens.
+      if (y >= 0) {
+        g.fillStyle = skyColourAt(sky, Math.min(1, (y + bandH) / FIELD.groundY));
+        for (let x = ((y / bandH) % 2) * 6; x < c.width; x += 12) {
+          g.fillRect(x, y - VIEW.y0 + bandH - 6, 6, 6);
+        }
       }
     }
     // The low sun: soft glow rings, then a pixel-stepped disc with a core.
-    const sunX = 1020;
-    const sunY = FIELD.groundY - 150;
+    const sunX = 1020 - VIEW.x0;
+    const sunY = FIELD.groundY - 150 - VIEW.y0;
     const sunR = 50;
     for (let r = sunR * 3.4; r > sunR; r -= 14) {
       g.fillStyle = 'rgba(255, 190, 110, 0.05)';
@@ -110,12 +166,13 @@ export function createRenderer(canvas, sprites) {
       g.fillRect(sunX - half, sunY + dy, half * 2, 6);
     }
     if (stage === 2) {
-      for (let i = 0; i < 90; i += 1) {
-        const x = hash(i * 31 + 7) * FIELD.width;
-        const y = hash(i * 17 + 3) * FIELD.groundY * 0.45;
+      const starBottom = FIELD.groundY * 0.45;
+      for (let i = 0; i < 160; i += 1) {
+        const x = VIEW.x0 + hash(i * 31 + 7) * (VIEW.x1 - VIEW.x0);
+        const y = VIEW.y0 + hash(i * 17 + 3) * (starBottom - VIEW.y0);
         const s = hash(i * 13) > 0.8 ? 3 : 2;
         g.fillStyle = `rgba(247, 234, 209, ${(0.25 + hash(i * 7) * 0.5).toFixed(3)})`;
-        g.fillRect(x, y, s, s);
+        g.fillRect(x - VIEW.x0, y - VIEW.y0, s, s);
       }
     }
     return c;
@@ -123,7 +180,22 @@ export function createRenderer(canvas, sprites) {
 
   function drawSky(stage) {
     if (!skyCache[stage]) skyCache[stage] = buildSky(stage);
-    ctx.drawImage(skyCache[stage], 0, 0);
+    ctx.drawImage(skyCache[stage], VIEW.x0, VIEW.y0);
+  }
+
+  /** A slow breathing glow over the baked sun, so the dusk feels alive. */
+  function drawSunPulse(time) {
+    const sunX = 1020;
+    const sunY = FIELD.groundY - 150;
+    if (sunX < VIEW.x0 - 200 || sunX > VIEW.x1 + 200) return;
+    for (let i = 0; i < 2; i += 1) {
+      const phase = (time * 0.12 + i * 0.5) % 1;
+      const r = 58 + phase * 120;
+      ctx.fillStyle = `rgba(255, 190, 110, ${(0.10 * (1 - phase)).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   function drawClouds(scroll, time) {
@@ -133,7 +205,9 @@ export function createRenderer(canvas, sprites) {
     const base = Math.floor(drift / span);
     const lit = 'rgba(247, 234, 209, 0.55)';
     const shade = 'rgba(180, 120, 110, 0.35)';
-    for (let i = -1; i < 4; i += 1) {
+    const iFrom = Math.floor(VIEW.x0 / span) - 1;
+    const iTo = Math.ceil(VIEW.x1 / span) + 1;
+    for (let i = iFrom; i < iTo; i += 1) {
       const seg = base + i;
       const x = i * span - offset + hash(seg * 5) * 60;
       const y = 54 + hash(seg * 7) * 100;
@@ -146,6 +220,33 @@ export function createRenderer(canvas, sprites) {
     }
   }
 
+  /** Small bird flocks crossing the sky, wings flapping on a sine. */
+  function drawBirds(scroll, time) {
+    const span = 980;
+    const drift = scroll * 0.06 + time * 26;
+    const offset = drift % span;
+    const base = Math.floor(drift / span);
+    ctx.fillStyle = 'rgba(42, 24, 48, 0.75)';
+    const iFrom = Math.floor(VIEW.x0 / span) - 1;
+    const iTo = Math.ceil(VIEW.x1 / span) + 1;
+    for (let i = iFrom; i < iTo; i += 1) {
+      const seg = base + i;
+      if (hash(seg * 41) < 0.3) continue;
+      const flockX = i * span - offset + hash(seg * 43) * 200;
+      const flockY = 70 + hash(seg * 47) * 130;
+      const count = 3 + Math.floor(hash(seg * 53) * 3);
+      for (let b = 0; b < count; b += 1) {
+        const bx = flockX + b * 26 + (b % 2) * 10;
+        const by = flockY + Math.abs(b - (count - 1) / 2) * 9 + Math.sin(time * 2 + b) * 3;
+        const flap = Math.sin(time * 9 + seg * 3 + b * 1.7) > 0 ? 0 : 4;
+        // Two wing strokes and a body dot: reads as a bird at any size.
+        ctx.fillRect(bx - 9, by - flap, 8, 3);
+        ctx.fillRect(bx + 2, by - flap, 8, 3);
+        ctx.fillRect(bx - 1, by + 1, 4, 3);
+      }
+    }
+  }
+
   function hillHeight(worldX, seed) {
     return 90 + Math.sin(worldX * 0.004 + seed) * 34 + Math.sin(worldX * 0.011 + 2 + seed) * 16;
   }
@@ -153,9 +254,10 @@ export function createRenderer(canvas, sprites) {
   function drawHills(scroll, stage) {
     const sky = STAGE_SKY[stage];
     const step = 20;
+    const xFrom = Math.floor(VIEW.x0 / step) * step;
     // Far layer: paler, slower, with tiny tree silhouettes on the crest.
     const farColour = mix(sky.hills, sky.low, 0.38);
-    for (let x = 0; x < FIELD.width; x += step) {
+    for (let x = xFrom; x < VIEW.x1; x += step) {
       const worldX = x + scroll * 0.18;
       const h = hillHeight(worldX, 40) * 0.8 + 30;
       rect(x, FIELD.groundY - h, step, h, farColour);
@@ -164,7 +266,9 @@ export function createRenderer(canvas, sprites) {
     const tOffset = (scroll * 0.18) % treeGap;
     const tFirst = Math.floor((scroll * 0.18) / treeGap);
     ctx.fillStyle = mix(sky.hills, sky.top, 0.25);
-    for (let i = -1; i < FIELD.width / treeGap + 1; i += 1) {
+    const tiFrom = Math.floor(VIEW.x0 / treeGap) - 1;
+    const tiTo = Math.ceil(VIEW.x1 / treeGap) + 1;
+    for (let i = tiFrom; i < tiTo; i += 1) {
       const seg = tFirst + i;
       if (hash(seg * 19) < 0.35) continue;
       const x = i * treeGap - tOffset + hash(seg * 23) * 60;
@@ -176,7 +280,7 @@ export function createRenderer(canvas, sprites) {
     }
     // Near layer with a dithered rim-light crest catching the sun.
     const rim = mix(sky.hills, sky.sun, 0.3);
-    for (let x = 0; x < FIELD.width; x += step) {
+    for (let x = xFrom; x < VIEW.x1; x += step) {
       const worldX = x + scroll * 0.3;
       const h = hillHeight(worldX, 0);
       rect(x, FIELD.groundY - h, step, h, sky.hills);
@@ -382,7 +486,9 @@ export function createRenderer(canvas, sprites) {
     const span = 720;
     const offset = (scroll * 0.55) % span;
     const first = Math.floor((scroll * 0.55) / span);
-    for (let i = -1; i < 3; i += 1) {
+    const iFrom = Math.floor(VIEW.x0 / span) - 1;
+    const iTo = Math.ceil(VIEW.x1 / span) + 1;
+    for (let i = iFrom; i < iTo; i += 1) {
       const seg = first + i;
       const x = i * span - offset + hash(seg * 3) * 180;
       const kind = Math.floor(hash(seg * 11) * 4);
@@ -401,33 +507,37 @@ export function createRenderer(canvas, sprites) {
   function drawFenceLine(scroll) {
     const postGap = 92;
     const offset = scroll * 0.82 % postGap;
+    const xFrom = Math.floor((VIEW.x0 + offset) / postGap) * postGap - offset;
     ctx.fillStyle = 'rgba(59, 35, 20, 0.55)';
-    for (let x = -offset; x < FIELD.width; x += postGap) {
+    for (let x = xFrom; x < VIEW.x1; x += postGap) {
       ctx.fillRect(x, FIELD.groundY - 34, 7, 34);
     }
     ctx.fillStyle = 'rgba(122, 82, 48, 0.55)';
-    for (let x = -offset; x < FIELD.width; x += postGap) {
+    for (let x = xFrom; x < VIEW.x1; x += postGap) {
       ctx.fillRect(x, FIELD.groundY - 34, 7, 4);
     }
     ctx.fillStyle = 'rgba(59, 35, 20, 0.55)';
-    ctx.fillRect(0, FIELD.groundY - 26, FIELD.width, 5);
+    ctx.fillRect(VIEW.x0, FIELD.groundY - 26, VIEW.x1 - VIEW.x0, 5);
     ctx.fillStyle = 'rgba(43, 24, 14, 0.55)';
-    ctx.fillRect(0, FIELD.groundY - 12, FIELD.width, 5);
+    ctx.fillRect(VIEW.x0, FIELD.groundY - 12, VIEW.x1 - VIEW.x0, 5);
   }
 
   function drawGround(scroll, stage) {
     const sky = STAGE_SKY[stage];
-    rect(0, FIELD.groundY, FIELD.width, FIELD.height - FIELD.groundY, sky.ground);
-    rect(0, FIELD.groundY, FIELD.width, 10, sky.groundDark);
-    rect(0, FIELD.groundY + 10, FIELD.width, 4, mix(sky.ground, sky.groundDark, 0.5));
+    const depth = VIEW.y1 - FIELD.groundY;
+    rect(VIEW.x0, FIELD.groundY, VIEW.x1 - VIEW.x0, depth, sky.ground);
+    rect(VIEW.x0, FIELD.groundY, VIEW.x1 - VIEW.x0, 10, sky.groundDark);
+    rect(VIEW.x0, FIELD.groundY + 10, VIEW.x1 - VIEW.x0, 4, mix(sky.ground, sky.groundDark, 0.5));
     // Dirt clumps and pebbles below the surface line.
     const clumpGap = 38;
     const cOffset = scroll % clumpGap;
     const cFirst = Math.floor(scroll / clumpGap);
-    for (let i = -1; i < FIELD.width / clumpGap + 1; i += 1) {
+    const ciFrom = Math.floor(VIEW.x0 / clumpGap) - 1;
+    const ciTo = Math.ceil(VIEW.x1 / clumpGap) + 1;
+    for (let i = ciFrom; i < ciTo; i += 1) {
       const seg = cFirst + i;
       const x = i * clumpGap - cOffset + hash(seg * 31) * 18;
-      const y = FIELD.groundY + 18 + hash(seg * 37) * 66;
+      const y = FIELD.groundY + 18 + hash(seg * 37) * Math.max(10, depth - 28);
       ctx.fillStyle = sky.groundDark;
       ctx.fillRect(x, y, 8 + hash(seg * 41) * 12, 4);
       ctx.fillRect(x + 4, y - 3, 6 + hash(seg * 43) * 8, 3);
@@ -444,8 +554,10 @@ export function createRenderer(canvas, sprites) {
       const stubGap = 26;
       const sOffset = scroll % stubGap;
       const sFirst = Math.floor(scroll / stubGap);
+      const siFrom = Math.floor(VIEW.x0 / stubGap) - 1;
+      const siTo = Math.ceil(VIEW.x1 / stubGap) + 1;
       ctx.fillStyle = 'rgba(232, 193, 90, 0.4)';
-      for (let i = -1; i < FIELD.width / stubGap + 1; i += 1) {
+      for (let i = siFrom; i < siTo; i += 1) {
         const seg = sFirst + i;
         const x = i * stubGap - sOffset + hash(seg * 53) * 10;
         ctx.fillRect(x, FIELD.groundY + 14 + hash(seg * 59) * 8, 3, 8);
@@ -455,10 +567,12 @@ export function createRenderer(canvas, sprites) {
       const gravelGap = 22;
       const gOffset = scroll % gravelGap;
       const gFirst = Math.floor(scroll / gravelGap);
-      for (let i = -1; i < FIELD.width / gravelGap + 1; i += 1) {
+      const giFrom = Math.floor(VIEW.x0 / gravelGap) - 1;
+      const giTo = Math.ceil(VIEW.x1 / gravelGap) + 1;
+      for (let i = giFrom; i < giTo; i += 1) {
         const seg = gFirst + i;
         const x = i * gravelGap - gOffset + hash(seg * 67) * 10;
-        const y = FIELD.groundY + 16 + hash(seg * 71) * 70;
+        const y = FIELD.groundY + 16 + hash(seg * 71) * Math.max(10, depth - 26);
         ctx.fillStyle = hash(seg * 73) > 0.5 ? 'rgba(180, 170, 160, 0.3)' : 'rgba(20, 14, 10, 0.35)';
         ctx.fillRect(x, y, 4, 3);
         if (hash(seg * 79) > 0.8) {
@@ -472,7 +586,9 @@ export function createRenderer(canvas, sprites) {
     const tuftGap = 46;
     const offset = scroll % tuftGap;
     const first = Math.floor(scroll / tuftGap);
-    for (let i = -1; i < FIELD.width / tuftGap + 1; i += 1) {
+    const tiFrom = Math.floor(VIEW.x0 / tuftGap) - 1;
+    const tiTo = Math.ceil(VIEW.x1 / tuftGap) + 1;
+    for (let i = tiFrom; i < tiTo; i += 1) {
       const seg = first + i;
       const x = i * tuftGap - offset + hash(seg * 17) * 20;
       const h = 7 + hash(seg * 23) * 8;
@@ -486,6 +602,54 @@ export function createRenderer(canvas, sprites) {
       if (hash(seg * 83) > 0.6) {
         ctx.fillStyle = '#e8c15a';
         ctx.fillRect(x + 5, FIELD.groundY - h - 4, 4, 4);
+      }
+    }
+  }
+
+  /** Near foreground strip: dark grass, flowers and stones scrolling a
+   * touch faster than the world, low on the ground so it never hides play. */
+  function drawForeground(scroll, stage) {
+    const sky = STAGE_SKY[stage];
+    const dark = mix(sky.groundDark, '#140a10', 0.3);
+    const gap = 64;
+    const fast = scroll * 1.18;
+    const offset = fast % gap;
+    const first = Math.floor(fast / gap);
+    const iFrom = Math.floor(VIEW.x0 / gap) - 1;
+    const iTo = Math.ceil(VIEW.x1 / gap) + 1;
+    for (let i = iFrom; i < iTo; i += 1) {
+      const seg = first + i;
+      const x = i * gap - offset + hash(seg * 89) * 26;
+      const baseY = VIEW.y1 - 2;
+      // A tuft of 3 to 5 blades, each its own height and lean.
+      const blades = 3 + Math.floor(hash(seg * 91) * 3);
+      ctx.fillStyle = dark;
+      for (let b = 0; b < blades; b += 1) {
+        const bh = 13 + hash(seg * 97 + b * 7) * 30;
+        const bx = x + b * 7 + hash(seg * 93 + b) * 3;
+        const lean = Math.round((hash(seg * 95 + b) - 0.5) * 6);
+        ctx.fillRect(bx, baseY - bh, 4, bh);
+        ctx.fillRect(bx + lean, baseY - bh - 4, 4, 5);
+      }
+      // A flower on some tufts: stem plus a two-tone head.
+      if (hash(seg * 101) > 0.55) {
+        const fx = x + 34;
+        const fh = 16 + hash(seg * 103) * 14;
+        ctx.fillStyle = dark;
+        ctx.fillRect(fx, baseY - fh, 3, fh);
+        ctx.fillStyle = hash(seg * 107) > 0.5 ? '#e8743b' : '#f7ead1';
+        ctx.fillRect(fx - 4, baseY - fh - 6, 11, 7);
+        ctx.fillStyle = '#e8c15a';
+        ctx.fillRect(fx - 1, baseY - fh - 4, 4, 3);
+      }
+      // A rounded stone on others.
+      if (hash(seg * 109) > 0.6) {
+        const sx = x + 46;
+        ctx.fillStyle = mix(sky.groundDark, '#9a8f82', 0.35);
+        ctx.fillRect(sx, baseY - 8, 16, 8);
+        ctx.fillRect(sx + 3, baseY - 11, 10, 4);
+        ctx.fillStyle = 'rgba(247, 234, 209, 0.18)';
+        ctx.fillRect(sx + 3, baseY - 11, 6, 3);
       }
     }
   }
@@ -548,7 +712,7 @@ export function createRenderer(canvas, sprites) {
     for (const o of state.obstacles) {
       if (!o.active) continue;
       const screenX = o.worldX - state.scroll + TURKEY.x;
-      if (screenX < -220 || screenX > FIELD.width + 60) continue;
+      if (screenX < VIEW.x0 - 220 || screenX > VIEW.x1 + 60) continue;
       if (o.kind === 'knife') {
         const sprite = sprites.knife;
         const cy = FIELD.groundY - 56 - o.height / 2;
@@ -596,7 +760,7 @@ export function createRenderer(canvas, sprites) {
     for (const c of state.corns) {
       if (!c.active) continue;
       const screenX = c.worldX - state.scroll + TURKEY.x;
-      if (screenX < -80 || screenX > FIELD.width + 40) continue;
+      if (screenX < VIEW.x0 - 80 || screenX > VIEW.x1 + 40) continue;
       const bob = Math.sin(c.bobPhase) * 5;
       const y = FIELD.groundY - c.heightAboveGround - 24 + bob;
       // A warm halo so the pickup pops against the dusk.
@@ -650,49 +814,130 @@ export function createRenderer(canvas, sprites) {
     for (const p of state.popups) {
       const alpha = Math.min(1, p.life / 0.4);
       drawPixelText(ctx, p.text, p.x, FIELD.groundY - p.y, {
-        scale: 3, color: p.colour, shadowColor: PALETTE.ink, align: 'center', alpha,
+        scale: 3, color: p.colour, shadowColor: PALETTE.ink, outlineColor: PALETTE.ink, align: 'center', alpha,
       });
     }
   }
 
   // ---- HUD and screens -------------------------------------------------------
 
-  function drawHUD(state, best) {
-    drawPixelText(ctx, `SCORE ${String(state.score).padStart(6, '0')}`, 28, 22, { scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink });
-    drawPixelText(ctx, `BEST ${String(Math.max(best, state.score)).padStart(6, '0')}`, 28, 52, { scale: 2, color: PALETTE.creamDim, shadowColor: PALETTE.ink });
-    // Corn counter under the score.
-    ctx.drawImage(sprites.corn, 28, 78, 22, 33);
-    drawPixelText(ctx, `x ${state.cornCount}`, 56, 86, { scale: 2, color: PALETTE.straw, shadowColor: PALETTE.ink });
+  /** Framed pixel panel: dark plum fill, straw border, inner shade line,
+   * a lit top edge and rivets in the corners. */
+  function hudPanel(x, y, w, h) {
+    rect(x, y, w, h, 'rgba(26, 14, 22, 0.80)');
+    ctx.strokeStyle = PALETTE.panelEdge;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
+    ctx.strokeStyle = 'rgba(20, 8, 12, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + 5, y + 5, w - 10, h - 10);
+    rect(x + 3, y + 3, w - 6, 3, 'rgba(255, 220, 150, 0.28)');
+    ctx.fillStyle = PALETTE.straw;
+    for (const [rx, ry] of [[x + 7, y + 7], [x + w - 11, y + 7], [x + 7, y + h - 11], [x + w - 11, y + h - 11]]) {
+      ctx.fillRect(rx, ry, 4, 4);
+    }
+  }
 
-    // Progress to freedom, top centre.
+  function drawHUD(state, best) {
+    const leftX = VIEW.x0 + 16;
+    const topY = VIEW.y0 + 12;
+
+    // Score block, top left, in its own panel.
+    hudPanel(leftX, topY, 256, 106);
+    drawPixelText(ctx, `SCORE ${String(state.score).padStart(6, '0')}`, leftX + 16, topY + 12, {
+      scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink, outlineColor: PALETTE.ink,
+    });
+    drawPixelText(ctx, `BEST ${String(Math.max(best, state.score)).padStart(6, '0')}`, leftX + 16, topY + 40, {
+      scale: 2, color: PALETTE.creamDim, shadowColor: PALETTE.ink,
+    });
+    ctx.drawImage(sprites.corn, leftX + 16, topY + 62, 22, 33);
+    drawPixelText(ctx, `x ${state.cornCount}`, leftX + 46, topY + 70, {
+      scale: 2, color: PALETTE.straw, shadowColor: PALETTE.ink,
+    });
+    drawPixelText(ctx, 'CORN', leftX + 46, topY + 88, { scale: 1, color: PALETTE.creamDim });
+
+    // Progress to freedom, top centre, with stage ticks and a finish flag.
     const barW = 430;
     const barX = FIELD.width / 2 - barW / 2;
     const progress = Math.min(1, state.distanceM / GOAL_METRES);
-    drawPixelText(ctx, 'FREEDOM', FIELD.width / 2, 18, { scale: 2, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
-    rect(barX - 3, 40, barW + 6, 18, PALETTE.ink);
-    rect(barX, 43, barW, 12, 'rgba(247, 234, 209, 0.25)');
-    rect(barX, 43, barW * progress, 12, PALETTE.straw);
+    hudPanel(barX - 22, topY, barW + 44, 82);
+    drawPixelText(ctx, 'FREEDOM', FIELD.width / 2, topY + 8, {
+      scale: 2, color: PALETTE.cream, shadowColor: PALETTE.ink, outlineColor: PALETTE.ink, align: 'center',
+    });
+    rect(barX - 3, topY + 30, barW + 6, 18, PALETTE.ink);
+    rect(barX, topY + 33, barW, 12, 'rgba(247, 234, 209, 0.25)');
+    rect(barX, topY + 33, barW * progress, 12, PALETTE.straw);
+    rect(barX, topY + 33, barW * progress, 4, '#f7d98a');
+    // Stage boundary ticks at 500m and 1000m.
+    for (const m of [500, 1000]) {
+      const tx = barX + (barW * m) / GOAL_METRES;
+      rect(tx - 1, topY + 28, 3, 22, PALETTE.cream);
+    }
+    // Finish flag at the right end of the bar.
+    const flagX = barX + barW + 2;
+    rect(flagX, topY + 18, 3, 32, PALETTE.cream);
+    ctx.fillStyle = PALETTE.danger;
+    ctx.beginPath();
+    ctx.moveTo(flagX + 3, topY + 18);
+    ctx.lineTo(flagX + 19, topY + 24);
+    ctx.lineTo(flagX + 3, topY + 30);
+    ctx.closePath();
+    ctx.fill();
     const remaining = Math.max(0, GOAL_METRES - Math.floor(state.distanceM));
-    drawPixelText(ctx, `${remaining}M TO FREEDOM`, FIELD.width / 2, 64, { scale: 2, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
+    drawPixelText(ctx, `${remaining}M TO FREEDOM`, FIELD.width / 2, topY + 56, {
+      scale: 2, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center',
+    });
 
-    // Feathers (lives), top right.
+    // Feathers (lives) and stage name, top right, in a panel with slots.
+    const rightX = VIEW.x1 - 16 - 256;
+    hudPanel(rightX, topY, 256, 106);
     for (let i = 0; i < 3; i += 1) {
+      const slotX = rightX + 256 - 52 - i * 44;
+      rect(slotX - 4, topY + 8, 36, 46, 'rgba(20, 8, 12, 0.55)');
+      ctx.strokeStyle = 'rgba(232, 193, 90, 0.5)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(slotX - 3, topY + 9, 34, 44);
       ctx.save();
       if (i >= state.feathers) ctx.globalAlpha = 0.22;
-      ctx.drawImage(sprites.feather, FIELD.width - 52 - i * 40, 16, 26, 35);
+      ctx.drawImage(sprites.feather, slotX + 1, topY + 13, 26, 35);
       ctx.restore();
     }
-    drawPixelText(ctx, STAGE_NAMES[state.stage], FIELD.width - 28, 58, { scale: 2, color: PALETTE.creamDim, shadowColor: PALETTE.ink, align: 'right' });
+    drawPixelText(ctx, 'FEATHERS', rightX + 16, topY + 16, { scale: 2, color: PALETTE.creamDim, shadowColor: PALETTE.ink });
+    drawPixelText(ctx, STAGE_NAMES[state.stage], rightX + 240, topY + 66, {
+      scale: 2, color: PALETTE.straw, shadowColor: PALETTE.ink, align: 'right',
+    });
+    drawPixelText(ctx, `STAGE ${state.stage + 1} OF 3`, rightX + 240, topY + 86, {
+      scale: 1, color: PALETTE.creamDim, align: 'right',
+    });
 
-    // Farmer danger warning.
+    // Farmer danger warning, a red tag under the score panel.
     if (state.farmer.gap < 165 && Math.floor(state.time * 5) % 2 === 0) {
-      drawPixelText(ctx, 'FARMER!', 28, 122, { scale: 3, color: PALETTE.danger, shadowColor: PALETTE.ink });
+      rect(leftX, topY + 114, 150, 36, 'rgba(120, 20, 10, 0.85)');
+      ctx.strokeStyle = PALETTE.danger;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(leftX + 1.5, topY + 115.5, 147, 33);
+      drawPixelText(ctx, 'FARMER!', leftX + 75, topY + 121, {
+        scale: 3, color: '#ffd9d0', shadowColor: PALETTE.ink, align: 'center',
+      });
     }
 
     if (state.stageBannerTimer > 0) {
       const alpha = Math.min(1, state.stageBannerTimer / 0.6);
-      drawPixelText(ctx, `STAGE ${state.stage + 1}`, FIELD.width / 2, 150, { scale: 5, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center', alpha });
-      drawPixelText(ctx, STAGE_NAMES[state.stage], FIELD.width / 2, 196, { scale: 3, color: PALETTE.straw, shadowColor: PALETTE.ink, align: 'center', alpha });
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const bw = 440;
+      const bx = FIELD.width / 2 - bw / 2;
+      const by = VIEW.y0 + 132;
+      hudPanel(bx, by, bw, 108);
+      drawPixelText(ctx, '*', bx + 34, by + 40, { scale: 3, color: PALETTE.straw, align: 'center' });
+      drawPixelText(ctx, '*', bx + bw - 34, by + 40, { scale: 3, color: PALETTE.straw, align: 'center' });
+      drawPixelText(ctx, `STAGE ${state.stage + 1}`, FIELD.width / 2, by + 16, {
+        scale: 5, color: PALETTE.cream, shadowColor: PALETTE.ink, outlineColor: PALETTE.ink, align: 'center',
+      });
+      drawPixelText(ctx, STAGE_NAMES[state.stage], FIELD.width / 2, by + 62, {
+        scale: 3, color: PALETTE.straw, shadowColor: PALETTE.ink, align: 'center',
+      });
+      ctx.restore();
     }
   }
 
@@ -703,6 +948,43 @@ export function createRenderer(canvas, sprites) {
     ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
   }
 
+  /** A hanging wooden sign: horizontal planks with grain, a dark frame,
+   * corner nails and two ropes running up out of the top corners. */
+  function woodSign(x, y, w, h) {
+    // Ropes.
+    ctx.strokeStyle = '#8a6a42';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(x + 26, y);
+    ctx.lineTo(x + 10, y - 46);
+    ctx.moveTo(x + w - 26, y);
+    ctx.lineTo(x + w - 10, y - 46);
+    ctx.stroke();
+    // Planks.
+    const plankH = h / 4;
+    const tones = ['#7a5230', '#6f482a', '#7a5230', '#654226'];
+    for (let i = 0; i < 4; i += 1) {
+      rect(x, y + i * plankH, w, plankH, tones[i]);
+      rect(x, y + i * plankH, w, 3, 'rgba(255, 220, 150, 0.14)');
+      rect(x, y + (i + 1) * plankH - 3, w, 3, 'rgba(30, 16, 8, 0.45)');
+      // Grain streaks, stable per plank.
+      ctx.fillStyle = 'rgba(40, 22, 10, 0.30)';
+      for (let s = 0; s < 5; s += 1) {
+        const gx = x + 20 + hash(i * 31 + s * 7) * (w - 90);
+        const gy = y + i * plankH + 8 + hash(i * 17 + s * 3) * (plankH - 16);
+        ctx.fillRect(gx, gy, 30 + hash(i * 13 + s) * 50, 3);
+      }
+    }
+    // Frame and nails.
+    ctx.strokeStyle = '#3d2412';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(x + 3, y + 3, w - 6, h - 6);
+    for (const [nx, ny] of [[x + 14, y + 14], [x + w - 18, y + 14], [x + 14, y + h - 18], [x + w - 18, y + h - 18]]) {
+      rect(nx, ny, 5, 5, '#2a1a0e');
+      rect(nx, ny, 2, 2, '#c9b18a');
+    }
+  }
+
   /** Logo type with two stacked shadow layers for a carved-wood depth. */
   function logoText(text, y, scale, face) {
     drawPixelText(ctx, text, FIELD.width / 2 + scale * 2, y + scale * 2, { scale, color: '#4a1a12', align: 'center' });
@@ -710,43 +992,90 @@ export function createRenderer(canvas, sprites) {
     drawPixelText(ctx, text, FIELD.width / 2, y, { scale, color: face, align: 'center' });
   }
 
+  /** Render-only autumn leaves drifting down the title and end screens. */
+  function drawDriftingLeaves(time, count) {
+    const viewW = VIEW.x1 - VIEW.x0;
+    const viewH = VIEW.y1 - VIEW.y0;
+    for (let i = 0; i < count; i += 1) {
+      const fall = 26 + hash(i * 7) * 30;
+      const y = VIEW.y0 + ((hash(i * 13) * (viewH + 60) + time * fall) % (viewH + 60)) - 30;
+      const x = VIEW.x0 + hash(i * 17) * viewW + Math.sin(time * 1.4 + i * 2.1) * 22;
+      const tone = i % 3;
+      ctx.fillStyle = tone === 0 ? '#c95a2a' : tone === 1 ? '#e8a33c' : '#a63d2f';
+      ctx.fillRect(x, y, 8, 5);
+      ctx.fillStyle = 'rgba(30, 16, 8, 0.35)';
+      ctx.fillRect(x, y + 3, 8, 2);
+    }
+  }
+
   function drawTitle(state, best) {
     ctx.fillStyle = 'rgba(20, 8, 16, 0.35)';
-    ctx.fillRect(0, 0, FIELD.width, FIELD.height);
-    logoText('GOBBLE OR', 82, 10, PALETTE.cream);
-    logoText('GOBBLED', 164, 13, PALETTE.straw);
+    ctx.fillRect(VIEW.x0, VIEW.y0, VIEW.x1 - VIEW.x0, VIEW.y1 - VIEW.y0);
+    drawDriftingLeaves(state.time, 12);
+    logoText('GOBBLE OR', uiY(82), 10, PALETTE.cream);
+    logoText('GOBBLED', uiY(164), 13, PALETTE.straw);
     // Straw rules framing the tagline, with a diamond at the centre.
-    rect(FIELD.width / 2 - 260, 278, 520, 3, PALETTE.straw);
-    rect(FIELD.width / 2 - 5, 274, 10, 10, PALETTE.straw);
-    drawPixelText(ctx, 'THANKSGIVING IS COMING. YOU ARE THE MENU.', FIELD.width / 2, 292, { scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
+    rect(FIELD.width / 2 - 260, uiY(278), 520, 3, PALETTE.straw);
+    rect(FIELD.width / 2 - 5, uiY(274), 10, 10, PALETTE.straw);
+    drawPixelText(ctx, 'THANKSGIVING IS COMING. YOU ARE THE MENU.', FIELD.width / 2, uiY(292), {
+      scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink, outlineColor: PALETTE.ink, align: 'center',
+    });
 
-    panel(FIELD.width / 2 - 330, 344, 660, 128);
-    drawPixelText(ctx, 'SPACE / CLICK - JUMP (HOLD = HIGHER, AGAIN = FLAP)', FIELD.width / 2, 364, { scale: 2, color: PALETTE.cream, align: 'center' });
-    drawPixelText(ctx, 'S / DOWN - DUCK UNDER KNIVES', FIELD.width / 2, 392, { scale: 2, color: PALETTE.cream, align: 'center' });
-    drawPixelText(ctx, 'SNATCH CORN, DODGE OVENS, REACH THE FOREST', FIELD.width / 2, 420, { scale: 2, color: PALETTE.straw, align: 'center' });
+    woodSign(FIELD.width / 2 - 330, uiY(344), 660, 128);
+    drawPixelText(ctx, 'SPACE / CLICK - JUMP (HOLD = HIGHER, AGAIN = FLAP)', FIELD.width / 2, uiY(364), {
+      scale: 2, color: PALETTE.cream, shadowColor: '#2a1608', align: 'center',
+    });
+    drawPixelText(ctx, 'S / DOWN - DUCK UNDER KNIVES', FIELD.width / 2, uiY(392), {
+      scale: 2, color: PALETTE.cream, shadowColor: '#2a1608', align: 'center',
+    });
+    drawPixelText(ctx, 'SNATCH CORN, DODGE OVENS, REACH THE FOREST', FIELD.width / 2, uiY(420), {
+      scale: 2, color: PALETTE.straw, shadowColor: '#2a1608', align: 'center',
+    });
 
-    drawPixelText(ctx, 'PRESS SPACE OR CLICK TO RUN', FIELD.width / 2, 506, { scale: 4, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
+    drawPixelText(ctx, 'PRESS SPACE OR CLICK TO RUN', FIELD.width / 2, uiY(506), {
+      scale: 4, color: PALETTE.cream, shadowColor: PALETTE.ink, outlineColor: PALETTE.ink, align: 'center',
+    });
     if (best > 0) {
-      drawPixelText(ctx, `BEST ${String(best).padStart(6, '0')}`, FIELD.width / 2, 556, { scale: 2, color: PALETTE.creamDim, shadowColor: PALETTE.ink, align: 'center' });
+      drawPixelText(ctx, `BEST ${String(best).padStart(6, '0')}`, FIELD.width / 2, uiY(556), {
+        scale: 2, color: PALETTE.creamDim, shadowColor: PALETTE.ink, align: 'center',
+      });
     }
   }
 
   function drawStats(state, best, y) {
-    drawPixelText(ctx, `SCORE ${String(state.score).padStart(6, '0')}`, FIELD.width / 2, y, { scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
-    drawPixelText(ctx, `DISTANCE ${Math.floor(state.distanceM)}M OF ${GOAL_METRES}M`, FIELD.width / 2, y + 36, { scale: 2, color: PALETTE.creamDim, shadowColor: PALETTE.ink, align: 'center' });
-    drawPixelText(ctx, `BEST ${String(Math.max(best, state.score)).padStart(6, '0')}`, FIELD.width / 2, y + 62, { scale: 2, color: PALETTE.straw, shadowColor: PALETTE.ink, align: 'center' });
+    const w = 440;
+    const x = FIELD.width / 2 - w / 2;
+    hudPanel(x, y, w, 122);
+    drawPixelText(ctx, `SCORE ${String(state.score).padStart(6, '0')}`, FIELD.width / 2, y + 16, {
+      scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink, outlineColor: PALETTE.ink, align: 'center',
+    });
+    drawPixelText(ctx, `DISTANCE ${Math.floor(state.distanceM)}M OF ${GOAL_METRES}M`, FIELD.width / 2, y + 52, {
+      scale: 2, color: PALETTE.creamDim, shadowColor: PALETTE.ink, align: 'center',
+    });
+    // Corn tally with its icon, next to the best score.
+    const cornText = `x ${state.cornCount}`;
+    ctx.drawImage(sprites.corn, FIELD.width / 2 - 108, y + 74, 18, 27);
+    drawPixelText(ctx, cornText, FIELD.width / 2 - 84, y + 80, { scale: 2, color: PALETTE.straw, shadowColor: PALETTE.ink });
+    drawPixelText(ctx, `BEST ${String(Math.max(best, state.score)).padStart(6, '0')}`, FIELD.width / 2 + 24, y + 80, {
+      scale: 2, color: PALETTE.straw, shadowColor: PALETTE.ink,
+    });
   }
 
   function drawCaught(state, best) {
     ctx.fillStyle = 'rgba(20, 8, 16, 0.45)';
-    ctx.fillRect(0, 0, FIELD.width, FIELD.height);
-    drawPixelText(ctx, 'CAUGHT!', FIELD.width / 2, 96, { scale: 11, color: PALETTE.danger, shadowColor: PALETTE.ink, align: 'center' });
-    drawPixelText(ctx, 'DINNER IS SERVED...', FIELD.width / 2, 192, { scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
+    ctx.fillRect(VIEW.x0, VIEW.y0, VIEW.x1 - VIEW.x0, VIEW.y1 - VIEW.y0);
+    drawPixelText(ctx, 'CAUGHT!', FIELD.width / 2, uiY(96), {
+      scale: 11, color: PALETTE.danger, shadowColor: PALETTE.ink, outlineColor: PALETTE.ink, align: 'center',
+    });
+    drawPixelText(ctx, 'DINNER IS SERVED...', FIELD.width / 2, uiY(192), {
+      scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink, outlineColor: PALETTE.ink, align: 'center',
+    });
     // The farmer stands proud, turkey held upside down by its legs.
     const farmerW = 180;
     const farmerH = 135;
     const fx = FIELD.width / 2 - farmerW - 40;
     const fy = FIELD.groundY - farmerH;
+    drawShadow(fx + 70, 110);
     ctx.drawImage(sprites.farmerProud, fx, fy, farmerW, farmerH);
     const handX = fx + farmerW - 6;
     const handY = fy + 26;
@@ -764,39 +1093,95 @@ export function createRenderer(canvas, sprites) {
       const sy = headY + Math.sin(a) * 12;
       drawPixelText(ctx, '*', sx, sy, { scale: 3, color: PALETTE.straw, align: 'center' });
     }
-    drawStats(state, best, 268);
-    drawPixelText(ctx, 'PRESS SPACE OR CLICK TO RUN AGAIN', FIELD.width / 2, 400, { scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
+    // Feathers scattered on the ground where the chase ended.
+    for (let i = 0; i < 6; i += 1) {
+      const gx = fx - 40 + hash(i * 7) * 380;
+      const gy = FIELD.groundY - 12 + hash(i * 11) * 8;
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.rotate(Math.PI / 2 + (hash(i * 13) - 0.5) * 0.9);
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(sprites.feather, -10, -14, 20, 28);
+      ctx.restore();
+    }
+    drawStats(state, best, uiY(252));
+    drawPixelText(ctx, 'PRESS SPACE OR CLICK TO RUN AGAIN', FIELD.width / 2, uiY(404), {
+      scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink, outlineColor: PALETTE.ink, align: 'center',
+    });
+  }
+
+  /** Celebration confetti and falling feathers for the escape screen. */
+  function drawConfetti(time) {
+    const viewW = VIEW.x1 - VIEW.x0;
+    const viewH = VIEW.y1 - VIEW.y0;
+    const colours = ['#e8743b', '#e8c15a', '#9fd356', '#f7ead1', '#d94f3d'];
+    for (let i = 0; i < 44; i += 1) {
+      const fall = 55 + hash(i * 7) * 70;
+      const y = VIEW.y0 + ((hash(i * 13) * (viewH + 40) + time * fall) % (viewH + 40)) - 20;
+      const x = VIEW.x0 + hash(i * 17) * viewW + Math.sin(time * 2.2 + i * 1.9) * 16;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(time * (1 + hash(i * 19) * 2) + i);
+      ctx.fillStyle = colours[i % colours.length];
+      ctx.fillRect(-4, -2, 8, 4);
+      ctx.restore();
+    }
+    for (let i = 0; i < 5; i += 1) {
+      const fall = 22 + hash(i * 23) * 14;
+      const y = VIEW.y0 + ((hash(i * 29) * (viewH + 60) + time * fall) % (viewH + 60)) - 30;
+      const x = VIEW.x0 + hash(i * 31) * viewW + Math.sin(time * 1.6 + i * 2.4) * 26;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(Math.sin(time * 1.8 + i) * 0.6);
+      ctx.globalAlpha = 0.9;
+      ctx.drawImage(sprites.feather, -10, -14, 20, 28);
+      ctx.restore();
+    }
   }
 
   function drawEscaped(state, best) {
     ctx.fillStyle = 'rgba(16, 24, 12, 0.35)';
-    ctx.fillRect(0, 0, FIELD.width, FIELD.height);
-    // Forest edge: a wall of dark trees.
-    for (let x = -20; x < FIELD.width; x += 90) {
+    ctx.fillRect(VIEW.x0, VIEW.y0, VIEW.x1 - VIEW.x0, VIEW.y1 - VIEW.y0);
+    // Forest edge: a wall of dark trees across the whole view.
+    for (let x = Math.floor(VIEW.x0 / 90) * 90 - 20; x < VIEW.x1; x += 90) {
       drawTree(x + 40, FIELD.groundY, 1.7, x);
     }
-    drawPixelText(ctx, 'ESCAPED!', FIELD.width / 2, 96, { scale: 11, color: PALETTE.good, shadowColor: PALETTE.ink, align: 'center' });
-    drawPixelText(ctx, 'NO TURKEY ON THIS TABLE.', FIELD.width / 2, 192, { scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
+    drawConfetti(state.time);
+    drawPixelText(ctx, 'ESCAPED!', FIELD.width / 2, uiY(96), {
+      scale: 11, color: PALETTE.good, shadowColor: PALETTE.ink, outlineColor: PALETTE.ink, align: 'center',
+    });
+    drawPixelText(ctx, 'NO TURKEY ON THIS TABLE.', FIELD.width / 2, uiY(192), {
+      scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink, outlineColor: PALETTE.ink, align: 'center',
+    });
     // The turkey, free at last, with corn.
     const tx = FIELD.width / 2 - sprites.turkeyRunA.width / 2;
+    drawShadow(FIELD.width / 2, 84);
     ctx.drawImage(sprites.turkeyRunA, tx, FIELD.groundY - sprites.turkeyRunA.height);
     ctx.drawImage(sprites.corn, tx + sprites.turkeyRunA.width + 16, FIELD.groundY - sprites.corn.height);
-    drawStats(state, best, 268);
-    drawPixelText(ctx, 'PRESS SPACE OR CLICK TO RUN AGAIN', FIELD.width / 2, 400, { scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
+    drawStats(state, best, uiY(252));
+    drawPixelText(ctx, 'PRESS SPACE OR CLICK TO RUN AGAIN', FIELD.width / 2, uiY(404), {
+      scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink, outlineColor: PALETTE.ink, align: 'center',
+    });
   }
 
   function drawPaused() {
     ctx.fillStyle = 'rgba(20, 8, 16, 0.5)';
-    ctx.fillRect(0, 0, FIELD.width, FIELD.height);
-    drawPixelText(ctx, 'PAUSED', FIELD.width / 2, 280, { scale: 8, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
-    drawPixelText(ctx, 'P OR ESC TO KEEP RUNNING', FIELD.width / 2, 356, { scale: 2, color: PALETTE.creamDim, shadowColor: PALETTE.ink, align: 'center' });
+    ctx.fillRect(VIEW.x0, VIEW.y0, VIEW.x1 - VIEW.x0, VIEW.y1 - VIEW.y0);
+    drawPixelText(ctx, 'PAUSED', FIELD.width / 2, uiY(280), {
+      scale: 8, color: PALETTE.cream, shadowColor: PALETTE.ink, outlineColor: PALETTE.ink, align: 'center',
+    });
+    drawPixelText(ctx, 'P OR ESC TO KEEP RUNNING', FIELD.width / 2, uiY(356), {
+      scale: 2, color: PALETTE.creamDim, shadowColor: PALETTE.ink, align: 'center',
+    });
   }
 
   function draw(state, screen, best) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#1c1020';
+    // Fill with the stage's sky-top colour so even a rounding gap at the
+    // canvas edge reads as sky, never as a black bar.
+    ctx.fillStyle = STAGE_SKY[state.stage].top;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.setTransform(viewScale, 0, 0, viewScale, viewX, viewY);
+    ctx.setTransform(viewScale, 0, 0, viewScale, -VIEW.x0 * viewScale, -VIEW.y0 * viewScale);
     ctx.imageSmoothingEnabled = false;
 
     const shakeX = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
@@ -805,7 +1190,9 @@ export function createRenderer(canvas, sprites) {
     ctx.translate(shakeX, shakeY);
 
     drawSky(state.stage);
+    drawSunPulse(state.time);
     drawClouds(state.scroll, state.time);
+    drawBirds(state.scroll, state.time);
     drawHills(state.scroll, state.stage);
     drawMidProps(state.scroll, state.stage, state.time);
     drawFenceLine(state.scroll);
@@ -819,28 +1206,32 @@ export function createRenderer(canvas, sprites) {
       drawParticles(state);
       drawPopups(state);
     }
+    drawForeground(state.scroll, state.stage);
     ctx.restore();
 
     // A gentle vignette to seat the scene in the dusk.
-    if (!vignette) {
+    if (!vignette || vignetteKey !== viewKey) {
+      vignetteKey = viewKey;
+      const viewW = VIEW.x1 - VIEW.x0;
+      const viewH = VIEW.y1 - VIEW.y0;
       vignette = ctx.createRadialGradient(
-        FIELD.width / 2, FIELD.height / 2, FIELD.height * 0.45,
-        FIELD.width / 2, FIELD.height / 2, FIELD.width * 0.72,
+        FIELD.width / 2, (VIEW.y0 + VIEW.y1) / 2, viewH * 0.45,
+        FIELD.width / 2, (VIEW.y0 + VIEW.y1) / 2, viewW * 0.72,
       );
       vignette.addColorStop(0, 'rgba(20, 8, 16, 0)');
       vignette.addColorStop(1, 'rgba(20, 8, 16, 0.30)');
     }
     ctx.fillStyle = vignette;
-    ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+    ctx.fillRect(VIEW.x0, VIEW.y0, VIEW.x1 - VIEW.x0, VIEW.y1 - VIEW.y0);
 
     // Red edge pulse while the farmer is close.
     if (screen === SCREEN_PLAY && state.farmer.gap < 165) {
       const pulse = 0.10 + 0.08 * Math.sin(state.time * 8);
       ctx.fillStyle = `rgba(255, 60, 30, ${pulse.toFixed(3)})`;
-      ctx.fillRect(0, 0, FIELD.width, 10);
-      ctx.fillRect(0, FIELD.height - 10, FIELD.width, 10);
-      ctx.fillRect(0, 0, 10, FIELD.height);
-      ctx.fillRect(FIELD.width - 10, 0, 10, FIELD.height);
+      ctx.fillRect(VIEW.x0, VIEW.y0, VIEW.x1 - VIEW.x0, 10);
+      ctx.fillRect(VIEW.x0, VIEW.y1 - 10, VIEW.x1 - VIEW.x0, 10);
+      ctx.fillRect(VIEW.x0, VIEW.y0, 10, VIEW.y1 - VIEW.y0);
+      ctx.fillRect(VIEW.x1 - 10, VIEW.y0, 10, VIEW.y1 - VIEW.y0);
     }
 
     if (screen === SCREEN_PLAY || screen === SCREEN_PAUSED) drawHUD(state, best);
@@ -850,5 +1241,6 @@ export function createRenderer(canvas, sprites) {
     else if (screen === SCREEN_ESCAPED) drawEscaped(state, best);
   }
 
+  resize();
   return { draw };
 }
