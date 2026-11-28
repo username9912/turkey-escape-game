@@ -51,6 +51,7 @@ export function createWorld(random) {
     distanceM: 0,
     score: 0,
     bonusScore: 0, // corn + near-miss points; distance points are added on top
+    cornCount: 0,
     feathers: FEATHERS,
     stage: 0,
     speed: RUN.startSpeed,
@@ -69,7 +70,7 @@ export function createWorld(random) {
     escaped: false,
   };
 
-  let spawnTimer = 1.2;
+  let nextSpawnX = 900; // worldX where the next obstacle appears (distance-based spacing)
   let cornTimer = 2.2;
   let leafTimer = 0;
 
@@ -78,6 +79,7 @@ export function createWorld(random) {
     state.distanceM = 0;
     state.score = 0;
     state.bonusScore = 0;
+    state.cornCount = 0;
     state.feathers = FEATHERS;
     state.stage = 0;
     state.speed = RUN.startSpeed;
@@ -102,7 +104,7 @@ export function createWorld(random) {
     for (const c of corns) c.active = false;
     for (const p of particles) p.active = false;
     popups.length = 0;
-    spawnTimer = 1.4;
+    nextSpawnX = 900;
     cornTimer = 2.4;
     leafTimer = 0;
   }
@@ -143,7 +145,7 @@ export function createWorld(random) {
     return stage;
   }
 
-  function spawnObstacle() {
+  function spawnObstacle(atX) {
     const kinds = Object.keys(OBSTACLES).filter((kind) => OBSTACLES[kind].stages.includes(state.stage));
     const weighted = [];
     for (const kind of kinds) {
@@ -157,7 +159,7 @@ export function createWorld(random) {
     slot.kind = kind;
     slot.width = spec.width;
     slot.height = spec.height;
-    slot.worldX = state.scroll + FIELD.width + 120;
+    slot.worldX = atX;
     slot.passed = false;
     slot.nearCounted = false;
     slot.spin = range(random, 0, Math.PI * 2);
@@ -337,6 +339,7 @@ export function createWorld(random) {
       if (overlaps(box, cornBox)) {
         c.active = false;
         state.bonusScore += SCORE.corn;
+        state.cornCount += 1;
         state.farmer.gap = Math.min(FARMER.maxGap, state.farmer.gap + FARMER.cornLoss);
         burst('sparkle', screenX, c.heightAboveGround, 6, 80, 0.5, 4, -20);
         popup(`+${SCORE.corn}`, screenX, c.heightAboveGround + 34, '#e8c15a');
@@ -441,11 +444,16 @@ export function createWorld(random) {
       emit('leaf', FIELD.width + 20, range(random, 120, 420), -80, range(random, -20, 10), range(random, 2.5, 4), 5);
     }
 
-    spawnTimer -= dt;
-    if (spawnTimer <= 0) {
-      spawnObstacle();
-      const gap = SPAWN.minGapSeconds * Math.pow(SPAWN.gapStageScale, state.stage);
-      spawnTimer = gap + range(random, 0, SPAWN.gapJitterSeconds);
+    // Distance-based spawning: the next obstacle appears a fair run of pixels
+    // after the last, whatever the current speed (a stumble must not bunch
+    // obstacles together).
+    const spawnLine = state.scroll + FIELD.width + 120;
+    if (spawnLine >= nextSpawnX) {
+      spawnObstacle(nextSpawnX);
+      const baseSpeed = Math.min(RUN.maxSpeed, RUN.startSpeed + state.stage * RUN.stageSpeedBonus);
+      const gapSeconds = SPAWN.minGapSeconds * Math.pow(SPAWN.gapStageScale, state.stage)
+        + range(random, 0, SPAWN.gapJitterSeconds);
+      nextSpawnX += Math.max(400, baseSpeed * gapSeconds);
     }
     cornTimer -= dt;
     if (cornTimer <= 0) {

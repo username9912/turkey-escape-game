@@ -55,5 +55,5 @@ createServer((request, response) => {
   });
   createReadStream(file).pipe(response);
 }).listen(port, () => {
-  console.log(`Gobble Dash at http://localhost:${port}`);
+  console.log(`Gobble or Gobbled at http://localhost:${port}`);
 });

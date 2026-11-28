@@ -1,4 +1,4 @@
-// Gobble Dash entry program (Node 22, standard library only).
+// Gobble or Gobbled entry program (Node 22, standard library only).
 // The game itself lives in game/ as plain static files that a desktop browser
 // loads offline. This program hands the entry in: it copies game/ and
 // screenshots/ from beside this file into the output directory and writes

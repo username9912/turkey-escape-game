@@ -1,4 +1,4 @@
-# Gobble Dash
+# Gobble or Gobbled
 
 ![make.fun bounty](https://make.fun/badge/turkey-run-game-01.svg)
 ![rank](https://make.fun/badge/turkey-run-game-01/username9912/turkey-escape-game/rank.svg)

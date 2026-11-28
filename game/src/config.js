@@ -1,4 +1,4 @@
-// Every tuning number and colour for Gobble Dash in one place.
+// Every tuning number and colour for Gobble or Gobbled in one place.
 // The playfield is a fixed 1280x720 logical area; the renderer scales it to
 // the window, so no rule below depends on the screen size.
 
@@ -47,8 +47,8 @@ export const FARMER = {
   resetGap: 320,
   creepPerSecond: 7, // he gains a little ground every second, more each stage
   creepStageBonus: 4,
-  stumbleGain: 135, // px he gains when the turkey trips
-  cornLoss: 60, // px he falls back when the turkey snatches corn
+  stumbleGain: 110, // px he gains when the turkey trips
+  cornLoss: 70, // px he falls back when the turkey snatches corn
   catchInvulnerableSeconds: 2.2,
 };
 
@@ -71,9 +71,9 @@ export const OBSTACLES = {
 };
 
 export const SPAWN = {
-  minGapSeconds: 0.95, // travel time between obstacles, shrinks per stage
-  gapStageScale: 0.82,
-  gapJitterSeconds: 0.7,
+  minGapSeconds: 1.12, // travel time between obstacles, shrinks per stage
+  gapStageScale: 0.85,
+  gapJitterSeconds: 0.65,
   cornChance: 0.5, // a corn cob often floats near an obstacle
   cornGapSeconds: 1.6,
 };
@@ -107,4 +107,4 @@ export const STAGE_SKY = [
 export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 
 /** Where the best score is kept between visits (this browser only). */
-export const BEST_KEY = 'gobble-dash.best';
+export const BEST_KEY = 'gobble-or-gobbled.best';

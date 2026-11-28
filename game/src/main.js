@@ -172,7 +172,7 @@ function runGame() {
     }
   });
 
-  announce('Gobble Dash. Press Space or click to run.');
+  announce('Gobble or Gobbled. Press Space or click to run.');
   requestAnimationFrame(frame);
 }
 

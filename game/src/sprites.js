@@ -18,76 +18,91 @@ const TURKEY_PALETTE = {
   L: '#d98a3c', // legs
 };
 
-// Side view, facing right. Tail fan at the rear, head up front.
+// Side view, facing right: striped tail fan up at the rear, short neck, small head.
 const TURKEY_RUN_A = [
-  '....G.......................',
-  '...GTG......................',
-  '..GTtTG..........HHH........',
-  '.GTttttTG.......HHHHH.......',
-  'GTtBBBBBtTG....HHHHEPH......',
-  'GTtBBBBBBtTG..HHHHHPHHY.....',
-  '.TBBBBBBBBBT.HHHHHHHHYY.....',
-  '.BBBBBBBBBb..HRRR...........',
-  '..BBBBBBBBb...RR............',
-  '..bBWWWWBb..................',
-  '..bBWWWWBb..................',
-  '...bWWWWb...................',
-  '....bbbb....................',
-  '.....L......................',
-  '....L.L.....................',
-  '...LL..LL...................',
+  '...G.G.G..........................',
+  '..GTtTG...........................',
+  '.GTtTtTG..........................',
+  '.TtTtTtT.......HH.................',
+  'TTtTtTtTT.....HHHH................',
+  'TTtTtTtTT....HHHEPH...............',
+  '.TtTtTtT....HHHHHYY...............',
+  '.TtTtTtT...HHHRRR.................',
+  '..TtTtT...HHH.....................',
+  '..TtTtT..HHH......................',
+  '...BBBBBHH........................',
+  '..BBBBBBBBBB......................',
+  '.BBBBBBBBBBBB.....................',
+  '.BWWWWWWWWBB......................',
+  '.BWWWWWWWWBB......................',
+  '..BBBBBBBBBB......................',
+  '..bbbbbbbbbb......................',
+  '....L....L........................',
 ];
 
 const TURKEY_RUN_B = [
-  '....G.......................',
-  '...GTG......................',
-  '..GTtTG..........HHH........',
-  '.GTttttTG.......HHHHH.......',
-  'GTtBBBBBtTG....HHHHEPH......',
-  'GTtBBBBBBtTG..HHHHHPHHY.....',
-  '.TBBBBBBBBBT.HHHHHHHHYY.....',
-  '.BBBBBBBBBb..HRRR...........',
-  '..BBBBBBBBb...RR............',
-  '..bBWWWWBb..................',
-  '..bBWWWWBb..................',
-  '...bWWWWb...................',
-  '....bbbb....................',
-  '......LL....................',
-  '.....L..L...................',
-  '....LL...LL.................',
+  '...G.G.G..........................',
+  '..GTtTG...........................',
+  '.GTtTtTG..........................',
+  '.TtTtTtT.......HH.................',
+  'TTtTtTtTT.....HHHH................',
+  'TTtTtTtTT....HHHEPH...............',
+  '.TtTtTtT....HHHHHYY...............',
+  '.TtTtTtT...HHHRRR.................',
+  '..TtTtT...HHH.....................',
+  '..TtTtT..HHH......................',
+  '...BBBBBHH........................',
+  '..BBBBBBBBBB......................',
+  '.BBBBBBBBBBBB.....................',
+  '.BWWWWWWWWBB......................',
+  '.BWWWWWWWWBB......................',
+  '..BBBBBBBBBB......................',
+  '..bbbbbbbbbb......................',
+  '.....L..L.........................',
 ];
 
-// Airborne: legs tucked, wing raised.
+// Airborne: legs tucked, wing lifted off the back.
 const TURKEY_JUMP = [
-  '....G..........WW...........',
-  '...GTG........WWWW..........',
-  '..GTtTG......WWWW....HHH....',
-  '.GTttttTG....WWW....HHHHH...',
-  'GTtBBBBBtTG..WW....HHHHEPH..',
-  'GTtBBBBBBtTG......HHHHHPHHY.',
-  '.TBBBBBBBBBT.....HHHHHHHHYY.',
-  '.BBBBBBBBBb......HRRR.......',
-  '..BBBBBBBBb.......RR........',
-  '..bBBBBBBb..................',
-  '...bbbbbb...................',
-  '....LL.LL...................',
+  '...G.G.G..........................',
+  '..GTtTG...........................',
+  '.GTtTtTG..........................',
+  '.TtTtTtT.......HH.................',
+  'TTtTtTtTT.....HHHH................',
+  'TTtTtTtTT....HHHEPH...............',
+  '.TtTtTtT....HHHHHYY...............',
+  '.TtTtTtT.WWHHHRRR.................',
+  '..TtTtT.WWHHH.....................',
+  '..TtTtTWWWHH......................',
+  '...BBBBBHH........................',
+  '..BBBBBBBBBB......................',
+  '.BBBBBBBBBBBB.....................',
+  '.BBBBBBBBBBBB.....................',
+  '.BBBBBBBBBBBB.....................',
+  '..BBBBBBBBBB......................',
+  '..bbbbbbbbbb......................',
+  '....LL..LL........................',
 ];
 
-// Ducking low under a knife: head tucked, body flattened.
+// Ducking low under a knife: head tucked forward, body flattened.
 const TURKEY_DUCK = [
-  '....G.......................',
-  '...GTG......................',
-  '..GTtTG.....................',
-  '.GTttttTG...................',
-  'GTtBBBBBtTG.......HHH.......',
-  'GTtBBBBBBtTG.....HHHEPH.....',
-  '.TBBBBBBBBBT....HHHHHPHHY...',
-  '.BBBBBBBBBb.....HHRRR.......',
-  '..bBWWWWBb.......RR.........',
-  '..bBWWWWBb..................',
-  '...bbbbbb...................',
-  '....L..L....................',
-  '...LL..LL...................',
+  '...G.G.G..........................',
+  '..GTtTG...........................',
+  '.GTtTtTG..........................',
+  '.TtTtTtT..........................',
+  'TTtTtTtTT.........................',
+  'TTtTtTtTT.........................',
+  '.TtTtTtT..........................',
+  '.TtTtTtT......HH..................',
+  '..TtTtT......HHHH.................',
+  '..TtTtT.....HHHEPH................',
+  '...BBBBB...HHHHHYY................',
+  '..BBBBBBBBBHHHRRR.................',
+  '.BBBBBBBBBBBB.....................',
+  '.BWWWWWWWWBB......................',
+  '.BWWWWWWWWBB......................',
+  '..BBBBBBBBBB......................',
+  '..bbbbbbbbbb......................',
+  '....L....L........................',
 ];
 
 const FARMER_PALETTE = {
@@ -171,22 +186,22 @@ const WOOD_PALETTE = {
 };
 
 const FENCE = [
-  'W..W..W..W....',
-  'W..W..W..W....',
-  'WWWWWWWWWWWW..',
-  'WLLLLLLLLLLW..',
-  'W..W..W..W....',
-  'W..W..W..W....',
-  'WWWWWWWWWWWW..',
-  'WLLLLLLLLLLW..',
-  'W..W..W..W....',
-  'W..W..W..W....',
-  'W..W..W..W....',
-  'W..W..W..W....',
-  'W..W..W..W....',
-  'W..W..W..W....',
-  'W..W..W..W....',
-  'W..W..W..W....',
+  'WW..WW..WW..WW..',
+  'WW..WW..WW..WW..',
+  'WWWWWWWWWWWWWWWW',
+  'WLLLLLLLLLLLLLLW',
+  'WW..WW..WW..WW..',
+  'WW..WW..WW..WW..',
+  'WWWWWWWWWWWWWWWW',
+  'WLLLLLLLLLLLLLLW',
+  'WW..WW..WW..WW..',
+  'WW..WW..WW..WW..',
+  'WW..WW..WW..WW..',
+  'WW..WW..WW..WW..',
+  'WW..WW..WW..WW..',
+  'WW..WW..WW..WW..',
+  'WW..WW..WW..WW..',
+  'WW..WW..WW..WW..',
 ];
 
 const PUMPKIN_PALETTE = {
@@ -220,21 +235,7 @@ const CRATES = [
   'WL....w...w....LLLW',
   'WL.....w.w.....LLLW',
   'WL......w......LLLW',
-  'WL.....w.w.....LLLW',
-  'WL....w...w....LLLW',
-  'WL...w.....w...LLLW',
-  'WL..w.......w..LLLW',
-  'WL.w.........w.LLLW',
-  'WLw...........wLLLW',
   'WLLLLLLLLLLLLLLLLLW',
-  'WWWWWWWWWWWWWWWWWWW',
-  'WLLLLLLLLLLLLLLLLLW',
-  'WLw...........wLLLW',
-  'WL.w.........w.LLLW',
-  'WL..w.......w..LLLW',
-  'WL...w.....w...LLLW',
-  'WL....w...w....LLLW',
-  'WL.....w.w.....LLLW',
   'WL......w......LLLW',
   'WL.....w.w.....LLLW',
   'WL....w...w....LLLW',
@@ -359,7 +360,9 @@ const FEATHER = [
   'S......',
 ];
 
-/** Bake one string map into a canvas at `scale` screen pixels per map pixel. */
+/** Bake one string map into a canvas at `scale` screen pixels per map pixel.
+ *  A dark outline is painted around the silhouette so sprites read as one
+ *  shape against the sky. */
 function bake(map, palette, scale) {
   const rows = map.length;
   const cols = Math.max(...map.map((row) => row.length));
@@ -367,6 +370,15 @@ function bake(map, palette, scale) {
   canvas.width = cols * scale;
   canvas.height = rows * scale;
   const ctx = canvas.getContext('2d');
+  const solid = (x, y) => x >= 0 && y >= 0 && y < rows && x < map[y].length && Boolean(palette[map[y][x]]);
+  ctx.fillStyle = palette.K || '#241a2e';
+  for (let y = 0; y < rows; y += 1) {
+    for (let x = 0; x < cols; x += 1) {
+      if (!solid(x, y) && (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1))) {
+        ctx.fillRect(x * scale, y * scale, scale, scale);
+      }
+    }
+  }
   for (let y = 0; y < rows; y += 1) {
     const row = map[y];
     for (let x = 0; x < row.length; x += 1) {
@@ -387,12 +399,12 @@ export function createSprites() {
     turkeyRunB: bake(TURKEY_RUN_B, TURKEY_PALETTE, 4),
     turkeyJump: bake(TURKEY_JUMP, TURKEY_PALETTE, 4),
     turkeyDuck: bake(TURKEY_DUCK, TURKEY_PALETTE, 4),
-    farmerRunA: bake(FARMER_RUN_A, FARMER_PALETTE, 5),
-    farmerRunB: bake(FARMER_RUN_B, FARMER_PALETTE, 5),
-    farmerProud: bake(FARMER_PROUD, FARMER_PALETTE, 5),
+    farmerRunA: bake(FARMER_RUN_A, FARMER_PALETTE, 6),
+    farmerRunB: bake(FARMER_RUN_B, FARMER_PALETTE, 6),
+    farmerProud: bake(FARMER_PROUD, FARMER_PALETTE, 6),
     fence: bake(FENCE, WOOD_PALETTE, 4),
     pumpkin: bake(PUMPKIN, PUMPKIN_PALETTE, 4),
-    crates: bake(CRATES, WOOD_PALETTE, 3),
+    crates: bake(CRATES, WOOD_PALETTE, 4),
     oven: bake(OVEN, OVEN_PALETTE, 4),
     knife: bake(KNIFE, KNIFE_PALETTE, 4),
     haybale: bake(HAYBALE, HAY_PALETTE, 4),

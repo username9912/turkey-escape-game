@@ -12,8 +12,8 @@ export const SCREEN_PAUSED = 'paused';
 export const SCREEN_CAUGHT = 'caught';
 export const SCREEN_ESCAPED = 'escaped';
 
-const FARMER_W = 110;
-const FARMER_H = 75;
+const FARMER_W = 132;
+const FARMER_H = 90;
 
 /** Deterministic 0..1 hash of an integer, for stable parallax prop placement. */
 function hash(n) {
@@ -56,14 +56,14 @@ export function createRenderer(canvas, sprites) {
     gradient.addColorStop(1, sky.low);
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, FIELD.width, FIELD.groundY);
-    // The low sun, a fat pixel disc with a halo ring.
+    // The low sun: a pixel-stepped disc sitting on the hills.
     const sunX = 1020;
-    const sunY = FIELD.groundY - 190;
-    ctx.globalAlpha = 0.25;
-    rect(sunX - 74, sunY - 74, 148, 148, sky.sun);
-    ctx.globalAlpha = 1;
-    rect(sunX - 56, sunY - 56, 112, 112, sky.sun);
-    rect(sunX - 56, sunY + 40, 112, 16, sky.low);
+    const sunY = FIELD.groundY - 150;
+    const sunR = 50;
+    for (let dy = -sunR; dy <= sunR; dy += 6) {
+      const half = Math.sqrt(Math.max(0, sunR * sunR - dy * dy));
+      rect(sunX - half, sunY + dy, half * 2, 6, sky.sun);
+    }
   }
 
   function drawClouds(scroll, time) {
@@ -118,13 +118,17 @@ export function createRenderer(canvas, sprites) {
   function drawSilo(x, baseY, scale) {
     const w = 54 * scale;
     const h = 190 * scale;
-    rect(x, baseY - h, w, h, '#8a7f74');
-    rect(x, baseY - h, w, 10 * scale, '#6b6055');
-    ctx.fillStyle = '#6b6055';
+    rect(x, baseY - h, w, h, '#9a8f82');
+    // Horizontal bands and a lighter dome.
+    for (let i = 1; i < 5; i += 1) {
+      rect(x, baseY - (h / 5) * i, w, 4 * scale, '#7d7264');
+    }
+    ctx.fillStyle = '#b5a894';
     ctx.beginPath();
     ctx.arc(x + w / 2, baseY - h, w / 2, Math.PI, 0);
     ctx.fill();
-    rect(x + 8 * scale, baseY - h + 30 * scale, 6 * scale, h - 40 * scale, '#9a8f82');
+    rect(x + 8 * scale, baseY - h + 30 * scale, 6 * scale, h - 40 * scale, '#aca08f');
+    rect(x + w - 14 * scale, baseY - h + 30 * scale, 6 * scale, h - 40 * scale, '#8a7f72');
   }
 
   function drawWindmill(x, baseY, scale, time) {
@@ -258,7 +262,7 @@ export function createRenderer(canvas, sprites) {
     if (!t.grounded) sprite = sprites.turkeyJump;
     else if (t.ducking) sprite = sprites.turkeyDuck;
     else if (Math.floor(t.runTime / 0.09) % 2 === 1) sprite = sprites.turkeyRunB;
-    const x = TURKEY.x - 14;
+    const x = TURKEY.x - 6;
     const y = FIELD.groundY - t.height - sprite.height;
     // Soft shadow on the ground, shrinking as the turkey rises.
     const shadowW = Math.max(26, 84 - t.height * 0.22);
@@ -315,10 +319,13 @@ export function createRenderer(canvas, sprites) {
         ctx.fillRect(screenX + 4, FIELD.groundY - 3, o.width - 8, 6);
         ctx.drawImage(sprite, screenX + (o.width - sprite.width) / 2, FIELD.groundY - sprite.height);
         if (o.kind === 'oven') {
-          // Flame flicker in the oven mouth.
+          // Flame flicker in the oven mouth, and a label so the hazard reads at a glance.
           const flick = Math.sin(state.time * 17 + o.worldX) * 3;
           rect(screenX + 26, FIELD.groundY - 62 + flick, 16, 22, '#ffb37d');
           rect(screenX + 62, FIELD.groundY - 58 - flick, 14, 18, '#ffd98a');
+          drawPixelText(ctx, 'OVEN', screenX + o.width / 2, FIELD.groundY - sprite.height - 24, {
+            scale: 2, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center',
+          });
         }
       }
     }
@@ -377,6 +384,9 @@ export function createRenderer(canvas, sprites) {
   function drawHUD(state, best) {
     drawPixelText(ctx, `SCORE ${String(state.score).padStart(6, '0')}`, 28, 22, { scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink });
     drawPixelText(ctx, `BEST ${String(Math.max(best, state.score)).padStart(6, '0')}`, 28, 52, { scale: 2, color: PALETTE.creamDim, shadowColor: PALETTE.ink });
+    // Corn counter under the score.
+    ctx.drawImage(sprites.corn, 28, 78, 22, 33);
+    drawPixelText(ctx, `x ${state.cornCount}`, 56, 86, { scale: 2, color: PALETTE.straw, shadowColor: PALETTE.ink });
 
     // Progress to freedom, top centre.
     const barW = 430;
@@ -386,7 +396,8 @@ export function createRenderer(canvas, sprites) {
     rect(barX - 3, 40, barW + 6, 18, PALETTE.ink);
     rect(barX, 43, barW, 12, 'rgba(247, 234, 209, 0.25)');
     rect(barX, 43, barW * progress, 12, PALETTE.straw);
-    drawPixelText(ctx, `${Math.floor(state.distanceM)}M / ${GOAL_METRES}M`, FIELD.width / 2, 64, { scale: 2, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
+    const remaining = Math.max(0, GOAL_METRES - Math.floor(state.distanceM));
+    drawPixelText(ctx, `${remaining}M TO FREEDOM`, FIELD.width / 2, 64, { scale: 2, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
 
     // Feathers (lives), top right.
     for (let i = 0; i < 3; i += 1) {
@@ -399,7 +410,7 @@ export function createRenderer(canvas, sprites) {
 
     // Farmer danger warning.
     if (state.farmer.gap < 165 && Math.floor(state.time * 5) % 2 === 0) {
-      drawPixelText(ctx, 'FARMER!', 28, 92, { scale: 3, color: PALETTE.danger, shadowColor: PALETTE.ink });
+      drawPixelText(ctx, 'FARMER!', 28, 122, { scale: 3, color: PALETTE.danger, shadowColor: PALETTE.ink });
     }
 
     if (state.stageBannerTimer > 0) {
@@ -419,8 +430,8 @@ export function createRenderer(canvas, sprites) {
   function drawTitle(state, best) {
     ctx.fillStyle = 'rgba(20, 8, 16, 0.35)';
     ctx.fillRect(0, 0, FIELD.width, FIELD.height);
-    drawPixelText(ctx, 'GOBBLE', FIELD.width / 2, 86, { scale: 13, color: PALETTE.cream, shadowColor: PALETTE.barnRed, align: 'center' });
-    drawPixelText(ctx, 'DASH', FIELD.width / 2, 186, { scale: 13, color: PALETTE.straw, shadowColor: PALETTE.barnRed, align: 'center' });
+    drawPixelText(ctx, 'GOBBLE OR', FIELD.width / 2, 82, { scale: 10, color: PALETTE.cream, shadowColor: PALETTE.barnRed, align: 'center' });
+    drawPixelText(ctx, 'GOBBLED', FIELD.width / 2, 164, { scale: 13, color: PALETTE.straw, shadowColor: PALETTE.barnRed, align: 'center' });
     drawPixelText(ctx, 'THANKSGIVING IS COMING. YOU ARE THE MENU.', FIELD.width / 2, 292, { scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
 
     panel(FIELD.width / 2 - 330, 344, 660, 128);
@@ -428,9 +439,7 @@ export function createRenderer(canvas, sprites) {
     drawPixelText(ctx, 'S / DOWN - DUCK UNDER KNIVES', FIELD.width / 2, 392, { scale: 2, color: PALETTE.cream, align: 'center' });
     drawPixelText(ctx, 'SNATCH CORN, DODGE OVENS, REACH THE FOREST', FIELD.width / 2, 420, { scale: 2, color: PALETTE.straw, align: 'center' });
 
-    if (Math.floor(state.time * 1.6) % 2 === 0) {
-      drawPixelText(ctx, 'PRESS SPACE OR CLICK TO RUN', FIELD.width / 2, 506, { scale: 4, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
-    }
+    drawPixelText(ctx, 'PRESS SPACE OR CLICK TO RUN', FIELD.width / 2, 506, { scale: 4, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
     if (best > 0) {
       drawPixelText(ctx, `BEST ${String(best).padStart(6, '0')}`, FIELD.width / 2, 556, { scale: 2, color: PALETTE.creamDim, shadowColor: PALETTE.ink, align: 'center' });
     }
@@ -448,25 +457,29 @@ export function createRenderer(canvas, sprites) {
     drawPixelText(ctx, 'CAUGHT!', FIELD.width / 2, 96, { scale: 11, color: PALETTE.danger, shadowColor: PALETTE.ink, align: 'center' });
     drawPixelText(ctx, 'DINNER IS SERVED...', FIELD.width / 2, 192, { scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
     // The farmer stands proud, turkey held upside down by its legs.
-    const fx = FIELD.width / 2 - 150;
-    const fy = FIELD.groundY - sprites.farmerProud.height;
-    ctx.drawImage(sprites.farmerProud, fx, fy);
+    const farmerW = 180;
+    const farmerH = 135;
+    const fx = FIELD.width / 2 - farmerW - 40;
+    const fy = FIELD.groundY - farmerH;
+    ctx.drawImage(sprites.farmerProud, fx, fy, farmerW, farmerH);
+    const handX = fx + farmerW - 6;
+    const handY = fy + 26;
     ctx.save();
-    ctx.translate(fx + sprites.farmerProud.width + 30, fy + 66);
+    ctx.translate(handX + sprites.turkeyRunA.width / 2, handY);
     ctx.scale(1, -1);
     ctx.drawImage(sprites.turkeyRunA, -sprites.turkeyRunA.width / 2, -sprites.turkeyRunA.height);
     ctx.restore();
-    // Dizzy stars circling the turkey's head.
+    // Dizzy stars circling the turkey's head (now at the bottom).
+    const headX = handX + sprites.turkeyRunA.width / 2;
+    const headY = handY + sprites.turkeyRunA.height - 8;
     for (let i = 0; i < 3; i += 1) {
       const a = state.time * 2.4 + (i * Math.PI * 2) / 3;
-      const sx = fx + sprites.farmerProud.width + 30 + Math.cos(a) * 42;
-      const sy = fy + 128 + Math.sin(a) * 12;
+      const sx = headX + Math.cos(a) * 46;
+      const sy = headY + Math.sin(a) * 12;
       drawPixelText(ctx, '*', sx, sy, { scale: 3, color: PALETTE.straw, align: 'center' });
     }
     drawStats(state, best, 268);
-    if (Math.floor(state.time * 1.6) % 2 === 0) {
-      drawPixelText(ctx, 'PRESS SPACE OR CLICK TO RUN AGAIN', FIELD.width / 2, 400, { scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
-    }
+    drawPixelText(ctx, 'PRESS SPACE OR CLICK TO RUN AGAIN', FIELD.width / 2, 400, { scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
   }
 
   function drawEscaped(state, best) {
@@ -483,9 +496,7 @@ export function createRenderer(canvas, sprites) {
     ctx.drawImage(sprites.turkeyRunA, tx, FIELD.groundY - sprites.turkeyRunA.height);
     ctx.drawImage(sprites.corn, tx + sprites.turkeyRunA.width + 16, FIELD.groundY - sprites.corn.height);
     drawStats(state, best, 268);
-    if (Math.floor(state.time * 1.6) % 2 === 0) {
-      drawPixelText(ctx, 'PRESS SPACE OR CLICK TO RUN AGAIN', FIELD.width / 2, 400, { scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
-    }
+    drawPixelText(ctx, 'PRESS SPACE OR CLICK TO RUN AGAIN', FIELD.width / 2, 400, { scale: 3, color: PALETTE.cream, shadowColor: PALETTE.ink, align: 'center' });
   }
 
   function drawPaused() {
@@ -513,12 +524,15 @@ export function createRenderer(canvas, sprites) {
     drawMidProps(state.scroll, state.stage, state.time);
     drawFenceLine(state.scroll);
     drawGround(state.scroll, state.stage);
-    drawCorns(state);
-    drawObstacles(state);
-    drawFarmer(state);
-    drawTurkey(state);
-    drawParticles(state);
-    drawPopups(state);
+    // End screens stage their own cast; the chase actors would double up.
+    if (screen !== SCREEN_CAUGHT && screen !== SCREEN_ESCAPED) {
+      drawCorns(state);
+      drawFarmer(state);
+      drawObstacles(state);
+      drawTurkey(state);
+      drawParticles(state);
+      drawPopups(state);
+    }
     ctx.restore();
 
     // Red edge pulse while the farmer is close.
