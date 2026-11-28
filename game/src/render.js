@@ -276,18 +276,20 @@ export function createRenderer(canvas, sprites) {
     for (let i = fiFrom; i < fiTo; i += 1) {
       const seg = fFirst + i;
       if (hash(seg * 61) < 0.3) continue;
-      const x = i * farmGap - fOffset + hash(seg * 67) * 90;
+      // Snap to the 20px hill step grid and sink the base 9px into the
+      // crest, so the flat house bottom never floats on a slope.
+      const x = Math.round((i * farmGap - fOffset + hash(seg * 67) * 90) / 20) * 20;
       const h = hillHeight(x + scroll * 0.18, 40) * 0.8 + 30;
-      const baseY = FIELD.groundY - h + 10;
-      rect(x, baseY - 14, 26, 14, mix(sky.hills, '#7a3226', 0.5));
+      const baseY = FIELD.groundY - h + 9;
+      rect(x, baseY - 23, 26, 23, mix(sky.hills, '#7a3226', 0.5));
       ctx.fillStyle = mix(sky.hills, '#2e120c', 0.5);
       ctx.beginPath();
-      ctx.moveTo(x - 3, baseY - 14);
-      ctx.lineTo(x + 13, baseY - 24);
-      ctx.lineTo(x + 29, baseY - 14);
+      ctx.moveTo(x - 3, baseY - 23);
+      ctx.lineTo(x + 13, baseY - 33);
+      ctx.lineTo(x + 29, baseY - 23);
       ctx.closePath();
       ctx.fill();
-      rect(x + 10, baseY - 9, 5, 5, '#ffd98a');
+      rect(x + 10, baseY - 18, 5, 5, '#ffd98a');
     }
     const treeGap = 150;
     const tOffset = (scroll * 0.18) % treeGap;
@@ -298,11 +300,12 @@ export function createRenderer(canvas, sprites) {
     for (let i = tiFrom; i < tiTo; i += 1) {
       const seg = tFirst + i;
       if (hash(seg * 19) < 0.35) continue;
-      const x = i * treeGap - tOffset + hash(seg * 23) * 60;
+      const x = Math.round((i * treeGap - tOffset + hash(seg * 23) * 60) / 20) * 20;
       const h = hillHeight(x + scroll * 0.18, 40) * 0.8 + 30;
       const baseY = FIELD.groundY - h + 6;
       const s = 10 + hash(seg * 29) * 10;
-      ctx.fillRect(x, baseY - s * 1.6, 4, s * 0.7);
+      // Trunk runs down into the crest so the tree never floats.
+      ctx.fillRect(x, baseY - s * 1.6, 4, s * 1.6 + 4);
       ctx.fillRect(x - s / 2, baseY - s * 1.6, s, s * 0.9);
     }
     // Near layer: patchwork bands, hedgerow crest, rim light.
