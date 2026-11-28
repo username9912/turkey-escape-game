@@ -1,140 +1,158 @@
 // Pixel-art sprites, drawn in code from string maps and baked once to offscreen
 // canvases. Each character in a map names a colour in the sprite's palette;
 // '.' is transparent. The bake scale keeps every pixel crisp (no smoothing).
+//
+// Art direction (enhanced pass): 3-4 tones per material, feather/wood/plaid
+// separations drawn as darker pixels, warm rim light ('o') on the sun side
+// (the low sun sits to the right), and a rich dark-brown outline baked around
+// each silhouette. Canvas sizes are unchanged from the first pass so the
+// renderer anchors and collision boxes stay exactly as tuned.
 
 const TURKEY_PALETTE = {
-  K: '#3b2314', // ink outline
+  K: '#2e1c12', // ink outline
+  D: '#3f2716', // deep shade: feather separations
   T: '#6b4226', // tail feather, dark
   t: '#a9713f', // tail feather, light
   G: '#e8d5a3', // tail feather tip
   B: '#8a5a33', // body
-  b: '#c98a4b', // body highlight
-  W: '#6e4525', // wing
+  b: '#c98a4b', // body light (shoulder, breast scallops, belly)
+  W: '#5d3a1e', // wing (darker than the body so it reads as its own shape)
+  w: '#3f2716', // wing separations
   H: '#93a7ba', // head (a real turkey's blue-grey)
   R: '#d94f3d', // wattle and snood
   Y: '#e8a33c', // beak
+  y: '#c9822e', // beak shade
   E: '#ffffff', // eye white
   P: '#1c1410', // pupil
   L: '#d98a3c', // legs
+  l: '#b06c2a', // leg shade
+  o: '#f2b56b', // warm rim light on the sun side
 };
 
-// Side view, facing right: striped tail fan up at the rear, short neck, small head.
+// Side view, facing right: layered tail fan with cream tips and dark
+// separations, scalloped breast, blue-grey head with snood and wattle.
 const TURKEY_RUN_A = [
-  '...G.G.G..........................',
-  '..GTtTG...........................',
-  '.GTtTtTG..........................',
-  '.TtTtTtT.......HH.................',
-  'TTtTtTtTT.....HHHH................',
-  'TTtTtTtTT....HHHEPH...............',
-  '.TtTtTtT....HHHHHYY...............',
-  '.TtTtTtT...HHHRRR.................',
-  '..TtTtT...HHH.....................',
-  '..TtTtT..HHH......................',
-  '...BBBBBHH........................',
-  '..BBBBBBBBBB......................',
-  '.BBBBBBBBBBBB.....................',
-  '.BWWWWWWWWBB......................',
-  '.BWWWWWWWWBB......................',
-  '..BBBBBBBBBB......................',
-  '..bbbbbbbbbb......................',
-  '....L....L........................',
+  '...G...G...G',
+  '..GTG.GTG.GTG',
+  '.GTtTGTtTGTtTG',
+  'GTtDTtDTtDTtDTG.....HH',
+  'TtDTtDTtDTtDTtT....HHHH',
+  'TtDTtDTtDTtDTtT...HHHEPHR',
+  '.TtDTtDTtDTtDT....HHHHHRYY',
+  '.TtDTtDTtDTtDT...HHHRRRy',
+  '..TtDTtDTtDTt....HHRR',
+  '..TtDTtDTtDT....HHH',
+  '....BBBBBBBBBBBBHH',
+  '..BBBBBBBBBBbbbbbb',
+  '.BBBBBBBBBBBBBBBBBo',
+  '.BbWWWWWWWWWWWWBBo',
+  '.BWWwWWwWWwWWWWBBo',
+  '..BbBbBbBbBbBbBb',
+  '..BBbBBbBBbBBbBB',
+  '.....Ll........Ll',
 ];
 
 const TURKEY_RUN_B = [
-  '...G.G.G..........................',
-  '..GTtTG...........................',
-  '.GTtTtTG..........................',
-  '.TtTtTtT.......HH.................',
-  'TTtTtTtTT.....HHHH................',
-  'TTtTtTtTT....HHHEPH...............',
-  '.TtTtTtT....HHHHHYY...............',
-  '.TtTtTtT...HHHRRR.................',
-  '..TtTtT...HHH.....................',
-  '..TtTtT..HHH......................',
-  '...BBBBBHH........................',
-  '..BBBBBBBBBB......................',
-  '.BBBBBBBBBBBB.....................',
-  '.BWWWWWWWWBB......................',
-  '.BWWWWWWWWBB......................',
-  '..BBBBBBBBBB......................',
-  '..bbbbbbbbbb......................',
-  '.....L..L.........................',
+  '...G...G...G',
+  '..GTG.GTG.GTG',
+  '.GTtTGTtTGTtTG',
+  'GTtDTtDTtDTtDTG.....HH',
+  'TtDTtDTtDTtDTtT....HHHH',
+  'TtDTtDTtDTtDTtT...HHHEPHR',
+  '.TtDTtDTtDTtDT....HHHHHRYY',
+  '.TtDTtDTtDTtDT...HHHRRRy',
+  '..TtDTtDTtDTt....HHRR',
+  '..TtDTtDTtDT....HHH',
+  '....BBBBBBBBBBBBHH',
+  '..BBBBBBBBBBbbbbbb',
+  '.BBBBBBBBBBBBBBBBBo',
+  '.BbWWWwWWwWWwWWBBo',
+  '.BWWWWwWWwWWwWWBBo',
+  '..BbBbBbBbBbBbBb',
+  '..BBbBBbBBbBBbBB',
+  '.......Ll....Ll',
 ];
 
-// Airborne: legs tucked, wing lifted off the back.
+// Airborne: wing lifted over the back, legs tucked trailing.
 const TURKEY_JUMP = [
-  '...G.G.G..........................',
-  '..GTtTG...........................',
-  '.GTtTtTG..........................',
-  '.TtTtTtT.......HH.................',
-  'TTtTtTtTT.....HHHH................',
-  'TTtTtTtTT....HHHEPH...............',
-  '.TtTtTtT....HHHHHYY...............',
-  '.TtTtTtT.WWHHHRRR.................',
-  '..TtTtT.WWHHH.....................',
-  '..TtTtTWWWHH......................',
-  '...BBBBBHH........................',
-  '..BBBBBBBBBB......................',
-  '.BBBBBBBBBBBB.....................',
-  '.BBBBBBBBBBBB.....................',
-  '.BBBBBBBBBBBB.....................',
-  '..BBBBBBBBBB......................',
-  '..bbbbbbbbbb......................',
-  '....LL..LL........................',
+  '...G...G...G',
+  '..GTG.GTG.GTG',
+  '.GTtTGTtTGTtTG',
+  'GTtDTtDTtDTtDTG.....HH',
+  'TtDTtDTtDTtDTtT....HHHH',
+  'TtDTtDTtDTtDTtT...HHHEPHR',
+  '.TtDTtDTtDTtDT....HHHHHRYY',
+  '.TtDTtDTtDTtDT...HHHRRRy',
+  '..TtDTtDTtDTt....HHRR',
+  '..TtDTtDTtDWWWW.HHH',
+  '....BBBBBWWwWWwWHH',
+  '..BBBBBBBBWwWWwWW',
+  '.BBBBBBBBBBBBBBBBBo',
+  '.BBBBBBBBBBBBBBBBBo',
+  '.BBBBBBBBBBBBBBBBBo',
+  '.BbBbBbBbBbBbBbBBo',
+  '..BBbBBbBBbBBbBB',
+  '.........LLLL',
 ];
 
-// Ducking low under a knife: head tucked forward, body flattened.
+// Ducking low under a knife: head tucked forward and down, body flattened.
 const TURKEY_DUCK = [
-  '...G.G.G..........................',
-  '..GTtTG...........................',
-  '.GTtTtTG..........................',
-  '.TtTtTtT..........................',
-  'TTtTtTtTT.........................',
-  'TTtTtTtTT.........................',
-  '.TtTtTtT..........................',
-  '.TtTtTtT......HH..................',
-  '..TtTtT......HHHH.................',
-  '..TtTtT.....HHHEPH................',
-  '...BBBBB...HHHHHYY................',
-  '..BBBBBBBBBHHHRRR.................',
-  '.BBBBBBBBBBBB.....................',
-  '.BWWWWWWWWBB......................',
-  '.BWWWWWWWWBB......................',
-  '..BBBBBBBBBB......................',
-  '..bbbbbbbbbb......................',
-  '....L....L........................',
+  '...G...G...G',
+  '..GTG.GTG.GTG',
+  '.GTtTGTtTGTtTG',
+  'GTtDTtDTtDTtDTG',
+  'TtDTtDTtDTtDTtT',
+  'TtDTtDTtDTtDTtT',
+  '.TtDTtDTtDTtDT',
+  '.TtDTtDTtDTtDT........HH',
+  '..TtDTtDTtDTt......HHHH',
+  '..TtDTtDTtDT.....HHHEPHR',
+  '...BBBBBBBB.....HHHHHRYY',
+  '..BBBBBBBBBBBBHHHRRRyy',
+  '.BBBBBBBBBBBBBBBBBo',
+  '.BbWWWWWWWWWWWWBBo',
+  '.BWWwWWwWWwWWWWBBo',
+  '..BbBbBbBbBbBbBb',
+  '..BBbBBbBBbBBbBB',
+  '.....Ll........Ll',
 ];
 
 const FARMER_PALETTE = {
-  K: '#3b2314',
+  K: '#2e1c12',
   S: '#e8c15a', // straw hat
   s: '#c99a3c', // hat shade
+  b: '#8a5a33', // hat band, boot sole
   F: '#e8b48a', // face
-  f: '#c98f5f', // face shade
+  f: '#c98f5f', // face shade, nose
+  m: '#8a5a3c', // mouth
   R: '#b0402f', // plaid shirt
   r: '#8a3226', // plaid shade
+  q: '#d96a4f', // plaid light
   D: '#4a6b8a', // denim overalls
-  d: '#3a5670', // denim shade
+  d: '#3a5670', // denim shade, pocket
+  e: '#6b8aad', // denim light
   B: '#4a3421', // boots
-  N: '#7a4a26', // net handle
+  N: '#7a4a26', // net hoop and handle
   n: '#d9c39a', // net mesh
+  Y: '#e8a33c', // overall buttons
   E: '#ffffff',
   P: '#1c1410',
 };
 
-// Running right, net raised. Two leg positions.
+// Running right, net raised: plaid shirt, overall straps with buttons,
+// hoop net with a checker mesh. Two leg positions.
 const FARMER_RUN_A = [
-  '.....SSSSSS.......n...',
-  '...SSSSSSSSSS....n.n..',
-  '..SssssssssssS..n...n.',
-  '.....FFFFFF....n.....n',
-  '....FFEFFPF....N.....n',
-  '....FFFFFF.....N....n.',
-  '.....Ffff......N...n..',
-  '...RRRRRRRR...N.......',
-  '..RrRRRRRrR..N........',
-  '..RrDDDDDDD.N.........',
-  '...DDDDDDD............',
+  '.....SSSSSS......NNN..',
+  '...SSSSSSSSSS...NnnnN.',
+  '..SbbbbbbbbbbS.Nn.n.nN',
+  '.....FFFFFF....N.n.n.N',
+  '....fFFEPFF....Nn.n.nN',
+  '....FFFFFFf.....NnnnN.',
+  '.....Fmmf........NNN..',
+  '...RDRRRDRR.....N.....',
+  '..RqRqRqRqRRR..N......',
+  '..RrYDDDYrR..FN.......',
+  '...DDdddDD............',
   '...DDD.DDD............',
   '...DD...DD............',
   '..DD.....DD...........',
@@ -142,17 +160,17 @@ const FARMER_RUN_A = [
 ];
 
 const FARMER_RUN_B = [
-  '.....SSSSSS.......n...',
-  '...SSSSSSSSSS....n.n..',
-  '..SssssssssssS..n...n.',
-  '.....FFFFFF....n.....n',
-  '....FFEFFPF....N.....n',
-  '....FFFFFF.....N....n.',
-  '.....Ffff......N...n..',
-  '...RRRRRRRR...N.......',
-  '..RrRRRRRrR..N........',
-  '..RrDDDDDDD.N.........',
-  '...DDDDDDD............',
+  '.....SSSSSS......NNN..',
+  '...SSSSSSSSSS...NnnnN.',
+  '..SbbbbbbbbbbS.Nn.n.nN',
+  '.....FFFFFF....N.n.n.N',
+  '....fFFEPFF....Nn.n.nN',
+  '....FFFFFFf.....NnnnN.',
+  '.....Fmmf........NNN..',
+  '...RDRRRDRR.....N.....',
+  '..RqRqRqRqRRR..N......',
+  '..RrYDDDYrR..FN.......',
+  '...DDdddDD............',
   '....DDDDD.............',
   '.....DDD..............',
   '....DD.DD.............',
@@ -161,89 +179,93 @@ const FARMER_RUN_B = [
 
 // Standing proud, net over one shoulder: the end-screen pose.
 const FARMER_PROUD = [
-  '.....SSSSSS........',
-  '...SSSSSSSSSS......',
-  '..SssssssssssS.....',
-  '.....FFFFFF....N...',
-  '....FFEFFPF...N....',
-  '....FFFFFF....N....',
-  '.....Ffff.....N....',
-  '...RRRRRRRR..N.....',
-  '..RrRRRRRrR.N......',
-  '..RrDDDDDDDN.......',
-  '...DDDDDDD.........',
-  '...DDD.DDD.........',
-  '...DD...DD.........',
-  '...DD...DD.........',
-  '..BBB...BBB........',
+  '.....SSSSSS......NNN..',
+  '...SSSSSSSSSS...NnnnN.',
+  '..SbbbbbbbbbbS.Nn.n.nN',
+  '.....FFFFFF....N.n.n.N',
+  '....fFFEPFF....Nn.n.nN',
+  '....FFFFFFf.....NnnnN.',
+  '.....Fmmf........NNN..',
+  '...RDRRRDRR.....N.....',
+  '..RqRqRqRqRRR..N......',
+  '..RrYDDDYrR..FN.......',
+  '...DDdddDD............',
+  '...DDD.DDD............',
+  '...DD...DD............',
+  '...DD...DD............',
+  '..BBB...BBB...........',
 ];
 
 const WOOD_PALETTE = {
-  K: '#3b2314',
+  K: '#2e1c12',
   W: '#9a6b3f',
   w: '#7a5230',
   L: '#b5854f',
 };
 
+// Fence panel: capped posts, two rails with grain streaks and nail heads.
 const FENCE = [
+  'WL..WL..WL..WL..',
   'WW..WW..WW..WW..',
+  'WKWWWKWWWKWWWKWW',
+  'WLLwLLLwLLLwLLLW',
   'WW..WW..WW..WW..',
-  'WWWWWWWWWWWWWWWW',
-  'WLLLLLLLLLLLLLLW',
+  'Ww..WW..Ww..WW..',
+  'WKWWWKWWWKWWWKWW',
+  'WLLwLLLwLLLwLLLW',
   'WW..WW..WW..WW..',
+  'WW..Ww..WW..Ww..',
   'WW..WW..WW..WW..',
-  'WWWWWWWWWWWWWWWW',
-  'WLLLLLLLLLLLLLLW',
+  'Ww..WW..WW..WW..',
+  'WW..WW..Ww..WW..',
   'WW..WW..WW..WW..',
-  'WW..WW..WW..WW..',
-  'WW..WW..WW..WW..',
-  'WW..WW..WW..WW..',
-  'WW..WW..WW..WW..',
-  'WW..WW..WW..WW..',
-  'WW..WW..WW..WW..',
-  'WW..WW..WW..WW..',
+  'ww..ww..ww..ww..',
+  'ww..ww..ww..ww..',
 ];
 
 const PUMPKIN_PALETTE = {
-  K: '#3b2314',
+  K: '#2e1c12',
   O: '#e8743b',
   o: '#c95a2a',
   H: '#f2a541',
   S: '#5d7a3a',
+  s: '#48602c',
 };
 
+// Ribbed pumpkin: alternating ridge tones, sun-side highlight, curly stem.
 const PUMPKIN = [
-  '.....SS.....',
-  '....SSSS....',
+  '.....Ss.....',
+  '....SSsS....',
   '..OOOOOOOO..',
-  '.OHOOooOOOo.',
-  'OHOOOooOOOoO',
-  'OHOOOooOOOoO',
-  'OHOOOooOOOoO',
-  '.OOOOooOOOo.',
+  '.OoOoOoOHOo.',
+  'OoOoOoOoOHOo',
+  'OoOoOoOoOHOo',
+  'OoOoOoOoOHOo',
+  '.OoOoOoOHOo.',
   '..OOOOOOOO..',
   '...oooooo...',
 ];
 
+// Crate: solid planks, diagonal brace, two stacked-crate seams, corner nails.
 const CRATES = [
   'WWWWWWWWWWWWWWWWWWW',
-  'WLLLLLLLLLLLLLLLLLW',
-  'WLw...........wLLLW',
-  'WL.w.........w.LLLW',
-  'WL..w.......w..LLLW',
-  'WL...w.....w...LLLW',
-  'WL....w...w....LLLW',
-  'WL.....w.w.....LLLW',
-  'WL......w......LLLW',
-  'WLLLLLLLLLLLLLLLLLW',
-  'WL......w......LLLW',
-  'WL.....w.w.....LLLW',
-  'WL....w...w....LLLW',
-  'WL...w.....w...LLLW',
-  'WL..w.......w..LLLW',
-  'WL.w.........w.LLLW',
-  'WLw...........wLLLW',
-  'WLLLLLLLLLLLLLLLLLW',
+  'WKLLLLLLLLLLLLLLLKW',
+  'WLwLLLLLLLLLLLLLwLW',
+  'WLLwLLLLLLLLLLLwLLW',
+  'WLLLwLLLLLLLLLwLLLW',
+  'WLLLLwLLLLLLLwLLLLW',
+  'WLwwwwwwwwwwwwwwwLW',
+  'WLLLLLwLLLLLwLLLLLW',
+  'WLLLLLLwLKLwLLLLLLW',
+  'WLLLLLLLLwLLLLLLLLW',
+  'WLLLLLLwLKLwLLLLLLW',
+  'WLLLLLLwLLLwLLLLLLW',
+  'WLwwwwwwwwwwwwwwwLW',
+  'WLLLLwLLLLLLLwLLLLW',
+  'WLLLwLLLLLLLLLwLLLW',
+  'WLLwLLLLLLLLLLLwLLW',
+  'WLwLLLLLLLLLLLLLwLW',
+  'WKLLLLLLLLLLLLLLLKW',
   'WWWWWWWWWWWWWWWWWWW',
 ];
 
@@ -254,65 +276,73 @@ const OVEN_PALETTE = {
   L: '#8a8f9a', // steel light
   F: '#ff8a3c', // flame
   f: '#ffb37d', // flame light
+  Y: '#ffd98a', // flame core
   R: '#d94f3d', // knob red
+  r: '#a83a2c', // knob shade
   C: '#2e2a30', // chimney dark
 };
 
+// Oven: riveted steel, handled door, tongued flames, capped chimney.
 const OVEN = [
-  '...........CC...........',
+  '..........CCCC..........',
   '...........CC...........',
   '...........CC...........',
   '..........CCCC..........',
   '.SSSSSSSSSSSSSSSSSSSSSS.',
   '.SLLLLLLLLLLLLLLLLLLLLS.',
-  '.S....................S.',
   '.S.KKKKKKKKKKKKKKKKKK.S.',
-  '.S.KFFFFFFFFFFFFFFFK.S.',
-  '.S.KFffFFFFffFFFFFK.S.',
-  '.S.KFFFFFFFFFFFFFFFK.S.',
+  '.S.KFFFFFFFFFFFFFFFFK.S.',
+  '.S.KFfFFYfFFFfFYFFFFK.S.',
+  '.S.KFFfFFFFYFFfFFFFFK.S.',
+  '.S.KFFFFFFFFFFFFFFFFK.S.',
   '.S.KKKKKKKKKKKKKKKKKK.S.',
-  '.S....................S.',
-  '.S..R....R....R....R..S.',
+  '.S..LLLLLLLLLLLLLLLL..S.',
+  '.S..Rr.....Rr.....Rr..S.',
   '.S....................S.',
   '.SssssssssssssssssssssS.',
   '.SSSSSSSSSSSSSSSSSSSSSS.',
   '..SS................SS..',
-  '..SS................SS..',
+  '..ss................ss..',
 ];
 
 const KNIFE_PALETTE = {
-  K: '#3b2314',
+  K: '#2e1c12',
   B: '#d9dee6', // blade
   b: '#aab2bf', // blade shade
+  W: '#ffffff', // blade shine
   H: '#7a4a26', // handle
   h: '#5d3820',
+  L: '#d9c39a', // rivets
 };
 
+// Carving knife: shine stripe along the blade, riveted wooden handle.
 const KNIFE = [
-  'BBBBBBBBBBBHHH..',
-  'BBBBBBBBBBBHHHH.',
+  'WWBBBBBBBBBHHH..',
+  'BBBBBBBBBBBLHHH.',
   '.bbbbbbbbbbhhh..',
   '..bbbbbbbbb.....',
 ];
 
 const HAY_PALETTE = {
-  K: '#3b2314',
+  K: '#2e1c12',
   S: '#e8c15a',
   s: '#c99a3c',
   D: '#a87c2e',
+  T: '#8a5a33', // twine wrap
 };
 
+// Round bale: concentric straw rings with a twine band and loose strands.
 const HAYBALE = [
   '....SSSSSSSS....',
   '..SSSSSSSSSSSS..',
   '.SSsSSSSSSsSSS..',
   '.SsSSSSSSSSsSS..',
-  'SSsSSsDDsSSSSsS.',
-  'SSsSSsDDsSSSSSS.',
-  'SsSSSSsDDsSSSSs.',
-  'SsSSSSsDDsSSSSs.',
-  'SSsSSsDDsSSSSSS.',
-  'SSsSSsDDsSSSSsS.',
+  'SSsSSsDDsSSTsS..',
+  'SSsSSsDDsSSTSS..',
+  'SsSSSSsDDsSSTs..',
+  'SsSSSSsDDsSSTs..',
+  'SSsSSsDDsSSTSS..',
+  'SSsSSsDDsSSTsS..',
   '.SsSSSSSSSSsSS..',
   '.SSsSSSSSSsSSS..',
   '..SSSSSSSSSSSS..',
@@ -320,35 +350,38 @@ const HAYBALE = [
 ];
 
 const CORN_PALETTE = {
-  K: '#3b2314',
+  K: '#2e1c12',
   Y: '#f2c94c',
   y: '#d9a832',
+  S: '#f7ead1', // silk
   H: '#6b8f3f', // husk
   h: '#4f6e2e',
 };
 
+// Corn cob: chequered kernels, silk tuft, folded husk.
 const CORN = [
-  '...YY...',
-  '..YyyY..',
-  '..YYYY..',
-  '.YyYYyY.',
-  '.YYYYYY.',
-  '.YyYYyY.',
-  '.YYYYYY.',
-  'HHYYYYHH',
+  '...SS...',
+  '..SYYS..',
+  '..YyYY..',
+  '.YyYyYy.',
+  '.yYyYyY.',
+  '.YyYyYy.',
+  '.yYyYyY.',
+  'HHYyYyHH',
   'HHHYYHHH',
   '.HHHHHH.',
-  '..HHHH..',
+  '..HhhH..',
   '...HH...',
 ];
 
 const FEATHER_PALETTE = {
-  K: '#3b2314',
+  K: '#2e1c12',
   W: '#f7ead1',
   w: '#d9c39a',
   S: '#a9713f',
 };
 
+// Feather: barbed vane with a central shaft.
 const FEATHER = [
   '...WW..',
   '..WWwW.',
