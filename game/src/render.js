@@ -255,12 +255,39 @@ export function createRenderer(canvas, sprites) {
     const sky = STAGE_SKY[stage];
     const step = 20;
     const xFrom = Math.floor(VIEW.x0 / step) * step;
-    // Far layer: paler, slower, with tiny tree silhouettes on the crest.
+    // Far layer: paler, slower, with patchwork field bands and tiny farms.
     const farColour = mix(sky.hills, sky.low, 0.38);
+    const farAlt = mix(sky.hills, sky.low, 0.52);
     for (let x = xFrom; x < VIEW.x1; x += step) {
       const worldX = x + scroll * 0.18;
       const h = hillHeight(worldX, 40) * 0.8 + 30;
       rect(x, FIELD.groundY - h, step, h, farColour);
+      // Patchwork bands: alternate tone strips following the slope.
+      const band = Math.floor(worldX / 260) % 2;
+      if (band === 0) rect(x, FIELD.groundY - h + 18, step, 16, farAlt);
+      rect(x, FIELD.groundY - h + 44, step, 10, mix(farColour, sky.top, 0.18));
+    }
+    // Tiny distant farm dots on the far crest.
+    const farmGap = 340;
+    const fOffset = (scroll * 0.18) % farmGap;
+    const fFirst = Math.floor((scroll * 0.18) / farmGap);
+    const fiFrom = Math.floor(VIEW.x0 / farmGap) - 1;
+    const fiTo = Math.ceil(VIEW.x1 / farmGap) + 1;
+    for (let i = fiFrom; i < fiTo; i += 1) {
+      const seg = fFirst + i;
+      if (hash(seg * 61) < 0.3) continue;
+      const x = i * farmGap - fOffset + hash(seg * 67) * 90;
+      const h = hillHeight(x + scroll * 0.18, 40) * 0.8 + 30;
+      const baseY = FIELD.groundY - h + 10;
+      rect(x, baseY - 14, 26, 14, mix(sky.hills, '#7a3226', 0.5));
+      ctx.fillStyle = mix(sky.hills, '#2e120c', 0.5);
+      ctx.beginPath();
+      ctx.moveTo(x - 3, baseY - 14);
+      ctx.lineTo(x + 13, baseY - 24);
+      ctx.lineTo(x + 29, baseY - 14);
+      ctx.closePath();
+      ctx.fill();
+      rect(x + 10, baseY - 9, 5, 5, '#ffd98a');
     }
     const treeGap = 150;
     const tOffset = (scroll * 0.18) % treeGap;
@@ -278,29 +305,121 @@ export function createRenderer(canvas, sprites) {
       ctx.fillRect(x, baseY - s * 1.6, 4, s * 0.7);
       ctx.fillRect(x - s / 2, baseY - s * 1.6, s, s * 0.9);
     }
-    // Near layer with a dithered rim-light crest catching the sun.
+    // Near layer: patchwork bands, hedgerow crest, rim light.
     const rim = mix(sky.hills, sky.sun, 0.3);
+    const nearAlt = mix(sky.hills, sky.low, 0.16);
+    const hedge = mix(sky.hills, sky.top, 0.45);
     for (let x = xFrom; x < VIEW.x1; x += step) {
       const worldX = x + scroll * 0.3;
       const h = hillHeight(worldX, 0);
       rect(x, FIELD.groundY - h, step, h, sky.hills);
+      const band = Math.floor(worldX / 300) % 2;
+      if (band === 0) rect(x, FIELD.groundY - h + 22, step, 18, nearAlt);
+      rect(x, FIELD.groundY - h + 54, step, 9, mix(sky.hills, sky.top, 0.22));
+      // Hedgerow: dark bumpy line hugging the crest.
+      const bump = Math.floor(hash(Math.floor(worldX / step) * 3) * 4);
+      rect(x, FIELD.groundY - h - 2 - bump, step, 5 + bump, hedge);
       if (Math.floor(worldX / step) % 2 === 0) {
-        rect(x, FIELD.groundY - h, step, 5, rim);
+        rect(x, FIELD.groundY - h - 4 - bump, step, 3, rim);
       }
     }
   }
 
-  function drawBarn(x, baseY, scale) {
+  /** Stepped contact shadow under a mid prop, plus a dark AO foot line. */
+  function propShadow(cx, w, baseY) {
+    ctx.fillStyle = 'rgba(20, 10, 8, 0.16)';
+    ctx.fillRect(cx - w / 2, baseY - 4, w, 7);
+    ctx.fillStyle = 'rgba(20, 10, 8, 0.30)';
+    ctx.fillRect(cx - w * 0.34, baseY - 5, w * 0.68, 6);
+  }
+
+  function drawBarn(x, baseY, scale, time, seed) {
     const w = 190 * scale;
     const h = 120 * scale;
-    rect(x, baseY - h, w, h, '#7a3226');
-    // Vertical plank seams and a sun-side sheen on the right boards.
-    ctx.fillStyle = 'rgba(40, 16, 10, 0.35)';
-    for (let px = x + 16 * scale; px < x + w - 6 * scale; px += 18 * scale) {
+    const sd = seed ?? Math.floor(x);
+    // Contact shadow and AO at the foot.
+    propShadow(x + w / 2, w + 30 * scale, baseY);
+    rect(x - 4 * scale, baseY - 10 * scale, w + 8 * scale, 10 * scale, 'rgba(30, 12, 8, 0.35)');
+    // Side wall depth on the right: darker parallelogram set back.
+    ctx.fillStyle = '#5d281e';
+    ctx.beginPath();
+    ctx.moveTo(x + w, baseY - h);
+    ctx.lineTo(x + w + 26 * scale, baseY - h + 12 * scale);
+    ctx.lineTo(x + w + 26 * scale, baseY);
+    ctx.lineTo(x + w, baseY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 190, 110, 0.06)';
+    ctx.beginPath();
+    ctx.moveTo(x + w, baseY - h);
+    ctx.lineTo(x + w + 26 * scale, baseY - h + 12 * scale);
+    ctx.lineTo(x + w + 26 * scale, baseY - h + 30 * scale);
+    ctx.lineTo(x + w, baseY - h + 18 * scale);
+    ctx.closePath();
+    ctx.fill();
+    // Main front wall with per plank tone variation.
+    const plankW = 18 * scale;
+    for (let pi = 0; pi < 11; pi += 1) {
+      const px = x + pi * plankW;
+      const tone = hash(sd * 31 + pi * 7);
+      const base = tone > 0.5 ? '#7a3226' : '#722e22';
+      rect(px, baseY - h, Math.min(plankW, x + w - px), h, base);
+    }
+    rect(x, baseY - h, w, h, 'rgba(0,0,0,0)');
+    // Plank seams, wood grain streaks, nails, knots, weather streaks.
+    for (let pi = 0; pi < 11; pi += 1) {
+      const px = x + pi * plankW;
+      ctx.fillStyle = 'rgba(40, 16, 10, 0.45)';
       ctx.fillRect(px, baseY - h, 3 * scale, h);
+      // Grain: 3 stable streaks per plank.
+      ctx.fillStyle = 'rgba(40, 16, 10, 0.28)';
+      for (let g = 0; g < 3; g += 1) {
+        const gy = baseY - h + hash(sd * 13 + pi * 17 + g * 5) * (h - 22 * scale);
+        const gl = (10 + hash(sd * 7 + pi * 3 + g) * 22) * scale;
+        ctx.fillRect(px + 5 * scale, gy, 3 * scale, gl);
+      }
+      // Light grain on sun side planks.
+      if (pi >= 8) {
+        ctx.fillStyle = 'rgba(255, 200, 130, 0.14)';
+        ctx.fillRect(px + 9 * scale, baseY - h + 8 * scale, 3 * scale, h - 30 * scale);
+      }
+      // Nails top and bottom.
+      ctx.fillStyle = '#2e120c';
+      ctx.fillRect(px + 7 * scale, baseY - h + 8 * scale, 3 * scale, 3 * scale);
+      ctx.fillRect(px + 7 * scale, baseY - 14 * scale, 3 * scale, 3 * scale);
+      // Knot on some planks.
+      if (hash(sd * 41 + pi * 11) > 0.62) {
+        const ky = baseY - h + (0.25 + hash(sd * 3 + pi) * 0.5) * h;
+        ctx.fillStyle = '#4a2018';
+        ctx.fillRect(px + 6 * scale, ky, 7 * scale, 7 * scale);
+        ctx.fillStyle = '#7a3226';
+        ctx.fillRect(px + 8 * scale, ky + 2 * scale, 3 * scale, 3 * scale);
+      }
+      // Weather streak running down from the eave.
+      if (hash(sd * 53 + pi * 19) > 0.55) {
+        ctx.fillStyle = 'rgba(30, 12, 8, 0.22)';
+        ctx.fillRect(px + 11 * scale, baseY - h, 4 * scale, (26 + hash(sd + pi) * 30) * scale);
+      }
     }
     rect(x + w * 0.82, baseY - h, w * 0.18, h, 'rgba(255, 190, 110, 0.10)');
-    // Roof: shaded left plane, sunlit right plane, ridge beam on top.
+    // Horizontal batten lines across the wall.
+    rect(x, baseY - h * 0.66, w, 5 * scale, '#5d281e');
+    rect(x, baseY - h * 0.34, w, 5 * scale, '#5d281e');
+    // Stone foundation: staggered blocks with mortar lines.
+    const foundH = 18 * scale;
+    rect(x - 3 * scale, baseY - foundH, w + 6 * scale, foundH, '#6b6259');
+    for (let bx = x - 3 * scale; bx < x + w; bx += 26 * scale) {
+      ctx.fillStyle = 'rgba(20, 14, 10, 0.4)';
+      ctx.fillRect(bx, baseY - foundH, 3 * scale, foundH);
+      const shade = hash(Math.floor(bx / scale) * 3 + sd);
+      if (shade > 0.5) {
+        ctx.fillStyle = 'rgba(255, 230, 190, 0.10)';
+        ctx.fillRect(bx + 3 * scale, baseY - foundH + 2 * scale, 20 * scale, 6 * scale);
+      }
+    }
+    rect(x - 3 * scale, baseY - foundH, w + 6 * scale, 3 * scale, '#8a7f72');
+    rect(x - 3 * scale, baseY - foundH / 2, w + 6 * scale, 2 * scale, 'rgba(20, 14, 10, 0.35)');
+    // Roof planes with shingle rows.
     ctx.fillStyle = '#3d1a12';
     ctx.beginPath();
     ctx.moveTo(x - 12 * scale, baseY - h);
@@ -315,7 +434,76 @@ export function createRenderer(canvas, sprites) {
     ctx.lineTo(x + w / 2, baseY - h);
     ctx.closePath();
     ctx.fill();
-    rect(x + w / 2 - 4 * scale, baseY - h - 56 * scale, 8 * scale, 8 * scale, '#2e120c');
+    // Side roof plane over the side wall.
+    ctx.fillStyle = '#4a2018';
+    ctx.beginPath();
+    ctx.moveTo(x + w + 12 * scale, baseY - h);
+    ctx.lineTo(x + w / 2 + 20 * scale, baseY - h - 40 * scale);
+    ctx.lineTo(x + w + 30 * scale, baseY - h + 10 * scale);
+    ctx.closePath();
+    ctx.fill();
+    // Shingle rows: stepped lines on both roof planes.
+    ctx.fillStyle = 'rgba(20, 8, 6, 0.45)';
+    for (let r = 1; r <= 4; r += 1) {
+      const t = r / 5;
+      const ly = baseY - h - 52 * scale * t;
+      const lx0 = x - 12 * scale + (w / 2 + 12 * scale) * t;
+      const lx1 = x + w / 2;
+      ctx.fillRect(lx0, ly, lx1 - lx0, 3 * scale);
+      const rx1 = x + w + 12 * scale - (w / 2 + 12 * scale) * t;
+      ctx.fillRect(x + w / 2, ly, rx1 - (x + w / 2), 3 * scale);
+    }
+    ctx.fillStyle = 'rgba(255, 190, 110, 0.12)';
+    for (let r = 1; r <= 4; r += 1) {
+      const t = r / 5;
+      const ly = baseY - h - 52 * scale * t + 3 * scale;
+      const rx1 = x + w + 12 * scale - (w / 2 + 12 * scale) * t;
+      ctx.fillRect(x + w / 2, ly, rx1 - (x + w / 2), 2 * scale);
+    }
+    // Ridge beam and a simple chicken weathervane.
+    rect(x + w / 2 - 5 * scale, baseY - h - 57 * scale, 10 * scale, 7 * scale, '#2e120c');
+    const vx = x + w / 2;
+    const vy = baseY - h - 57 * scale;
+    rect(vx - 1 * scale, vy - 16 * scale, 3 * scale, 16 * scale, '#2e120c');
+    rect(vx - 8 * scale, vy - 16 * scale, 18 * scale, 3 * scale, '#2e120c');
+    // Chicken silhouette: body, head, tail.
+    ctx.fillStyle = '#1c0e08';
+    ctx.fillRect(vx + 2 * scale, vy - 26 * scale, 10 * scale, 8 * scale);
+    ctx.fillRect(vx + 10 * scale, vy - 30 * scale, 5 * scale, 6 * scale);
+    ctx.fillRect(vx - 3 * scale, vy - 29 * scale, 6 * scale, 5 * scale);
+    ctx.fillRect(vx + 14 * scale, vy - 28 * scale, 3 * scale, 3 * scale);
+    // Gable: barn star, loft door with hay spilling out.
+    const gx = x + w / 2;
+    const gy = baseY - h - 30 * scale;
+    ctx.fillStyle = '#f7ead1';
+    ctx.beginPath();
+    for (let s = 0; s < 10; s += 1) {
+      const a = (s * Math.PI) / 5 - Math.PI / 2;
+      const rr = s % 2 === 0 ? 13 * scale : 6 * scale;
+      const sx = gx + Math.cos(a) * rr;
+      const sy = gy + Math.sin(a) * rr;
+      if (s === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#a63d2f';
+    ctx.beginPath();
+    ctx.arc(gx, gy, 4 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    // Loft door with hay.
+    rect(x + w * 0.44, baseY - h * 0.98, w * 0.12, h * 0.2, '#3d1a12');
+    rect(x + w * 0.455, baseY - h * 0.965, w * 0.09, h * 0.17, '#5d281e');
+    ctx.fillStyle = '#e8c15a';
+    ctx.fillRect(x + w * 0.46, baseY - h * 0.82, w * 0.08, 7 * scale);
+    ctx.fillStyle = '#c99a3c';
+    ctx.fillRect(x + w * 0.47, baseY - h * 0.80, 4 * scale, 9 * scale);
+    ctx.fillRect(x + w * 0.50, baseY - h * 0.80, 4 * scale, 11 * scale);
+    ctx.fillRect(x + w * 0.53, baseY - h * 0.80, 4 * scale, 8 * scale);
+    // Side lit window on the front wall left.
+    rect(x + w * 0.08, baseY - h * 0.72, w * 0.13, h * 0.2, 'rgba(255, 217, 138, 0.22)');
+    rect(x + w * 0.095, baseY - h * 0.70, w * 0.10, h * 0.16, '#ffd98a');
+    rect(x + w * 0.14, baseY - h * 0.70, 3 * scale, h * 0.16, '#4a2018');
+    rect(x + w * 0.095, baseY - h * 0.63, w * 0.10, 3 * scale, '#4a2018');
     // Door with frame, hinges and an X brace.
     rect(x + w * 0.34, baseY - h * 0.57, w * 0.32, h * 0.57, '#4a2018');
     rect(x + w * 0.36, baseY - h * 0.55, w * 0.28, h * 0.55, '#5d281e');
@@ -329,27 +517,85 @@ export function createRenderer(canvas, sprites) {
     ctx.stroke();
     rect(x + w * 0.36, baseY - h * 0.48, 8 * scale, 5 * scale, '#2e120c');
     rect(x + w * 0.36, baseY - h * 0.14, 8 * scale, 5 * scale, '#2e120c');
-    // Loft window, lit, with a cross frame and a soft glow.
-    rect(x + w * 0.42, baseY - h * 0.87, w * 0.16, h * 0.2, 'rgba(255, 217, 138, 0.25)');
-    rect(x + w * 0.44, baseY - h * 0.85, w * 0.12, h * 0.16, '#ffd98a');
-    rect(x + w * 0.495, baseY - h * 0.85, 3 * scale, h * 0.16, '#4a2018');
-    rect(x + w * 0.44, baseY - h * 0.78, w * 0.12, 3 * scale, '#4a2018');
+    // Lantern beside the door with a flickering glow.
+    const lx = x + w * 0.71;
+    const ly = baseY - h * 0.52;
+    const flick = 0.75 + 0.25 * Math.sin((time ?? 0) * 11 + sd);
+    ctx.fillStyle = `rgba(255, 180, 90, ${(0.16 * flick).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(lx + 6 * scale, ly + 8 * scale, 24 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    rect(lx + 5 * scale, ly - 6 * scale, 3 * scale, 6 * scale, '#2e120c');
+    rect(lx, ly, 12 * scale, 16 * scale, '#2e120c');
+    rect(lx + 2 * scale, ly + 3 * scale, 8 * scale, 10 * scale, '#ffd98a');
+    rect(lx + 4 * scale, ly + 5 * scale, 4 * scale, 6 * scale, '#fff3c4');
+    // Companion props: crate, barrel and sack beside the barn.
+    const crateX = x + w + 34 * scale;
+    rect(crateX, baseY - 26 * scale, 28 * scale, 26 * scale, '#9a6b3f');
+    rect(crateX, baseY - 26 * scale, 28 * scale, 5 * scale, '#b5854f');
+    ctx.strokeStyle = '#7a5230';
+    ctx.lineWidth = 3 * scale;
+    ctx.strokeRect(crateX + 2 * scale, baseY - 24 * scale, 24 * scale, 22 * scale);
+    ctx.beginPath();
+    ctx.moveTo(crateX + 2 * scale, baseY - 24 * scale);
+    ctx.lineTo(crateX + 26 * scale, baseY - 2 * scale);
+    ctx.stroke();
+    const barrelX = x - 30 * scale;
+    rect(barrelX, baseY - 30 * scale, 22 * scale, 30 * scale, '#8a5a33');
+    rect(barrelX + 3 * scale, baseY - 30 * scale, 5 * scale, 30 * scale, '#a9713f');
+    rect(barrelX - 2 * scale, baseY - 24 * scale, 26 * scale, 4 * scale, '#4a4a55');
+    rect(barrelX - 2 * scale, baseY - 10 * scale, 26 * scale, 4 * scale, '#4a4a55');
+    const sackX = x + w * 0.12;
+    ctx.fillStyle = '#c9b18a';
+    ctx.beginPath();
+    ctx.arc(sackX + 10 * scale, baseY - 8 * scale, 11 * scale, Math.PI, 0);
+    ctx.fill();
+    rect(sackX, baseY - 8 * scale, 20 * scale, 8 * scale, '#c9b18a');
+    rect(sackX + 4 * scale, baseY - 16 * scale, 12 * scale, 4 * scale, '#a8916a');
+    // Grass tufts at the foot.
+    ctx.fillStyle = '#8a7a3a';
+    for (let gi = 0; gi < 8; gi += 1) {
+      const gxx = x + hash(sd * 71 + gi * 7) * w;
+      const gh = (8 + hash(sd * 73 + gi) * 8) * scale;
+      ctx.fillRect(gxx, baseY - gh, 4 * scale, gh);
+      ctx.fillRect(gxx + 6 * scale, baseY - gh * 0.7, 3 * scale, gh * 0.7);
+    }
   }
 
-  function drawSilo(x, baseY, scale) {
+  function drawSilo(x, baseY, scale, seed) {
     const w = 54 * scale;
     const h = 190 * scale;
+    const sd = seed ?? Math.floor(x);
+    propShadow(x + w / 2, w + 26 * scale, baseY);
     rect(x, baseY - h, w, h, '#9a8f82');
     // Cylindrical shading: bright stripe left of centre, shade at the edge.
     rect(x + w * 0.22, baseY - h, 8 * scale, h, '#b5a894');
     rect(x + w - 10 * scale, baseY - h, 10 * scale, h, '#7d7264');
-    // Horizontal bands with rust weeping from two of them.
-    for (let i = 1; i < 5; i += 1) {
-      rect(x, baseY - (h / 5) * i, w, 4 * scale, '#7d7264');
+    // Vertical seams between sheet panels.
+    ctx.fillStyle = 'rgba(60, 50, 40, 0.35)';
+    for (let vx = x + w * 0.33; vx < x + w - 4 * scale; vx += w * 0.33) {
+      ctx.fillRect(vx, baseY - h, 2 * scale, h);
     }
-    rect(x + w * 0.55, baseY - (h / 5) * 3, 5 * scale, 34 * scale, 'rgba(160, 90, 50, 0.35)');
-    rect(x + w * 0.3, baseY - (h / 5) * 2, 4 * scale, 22 * scale, 'rgba(160, 90, 50, 0.3)');
-    // Two-tone dome.
+    // Horizontal bands with rivets and rust weeping below them.
+    for (let i = 1; i < 5; i += 1) {
+      const by = baseY - (h / 5) * i;
+      rect(x, by, w, 4 * scale, '#7d7264');
+      ctx.fillStyle = '#5d5347';
+      for (let rx = x + 5 * scale; rx < x + w - 3 * scale; rx += 9 * scale) {
+        ctx.fillRect(rx, by + 1 * scale, 3 * scale, 2 * scale);
+      }
+      // Rust streaks: stable per band.
+      const rustCount = 2 + Math.floor(hash(sd * 7 + i * 13) * 2);
+      for (let r = 0; r < rustCount; r += 1) {
+        const rx = x + hash(sd * 11 + i * 17 + r * 5) * (w - 8 * scale);
+        const rl = (16 + hash(sd * 19 + i + r) * 30) * scale;
+        ctx.fillStyle = 'rgba(160, 90, 50, 0.32)';
+        ctx.fillRect(rx, by + 4 * scale, 4 * scale, rl);
+        ctx.fillStyle = 'rgba(120, 60, 30, 0.25)';
+        ctx.fillRect(rx + 1 * scale, by + 4 * scale, 2 * scale, rl * 0.6);
+      }
+    }
+    // Two-tone dome with panel seams and a cap vent.
     ctx.fillStyle = '#b5a894';
     ctx.beginPath();
     ctx.arc(x + w / 2, baseY - h, w / 2, Math.PI, Math.PI * 1.5);
@@ -358,16 +604,42 @@ export function createRenderer(canvas, sprites) {
     ctx.beginPath();
     ctx.arc(x + w / 2, baseY - h, w / 2, Math.PI * 1.5, 0);
     ctx.fill();
-    // Ladder up the left side.
+    ctx.strokeStyle = 'rgba(60, 50, 40, 0.4)';
+    ctx.lineWidth = 2 * scale;
+    for (const a of [Math.PI * 1.15, Math.PI * 1.35, Math.PI * 1.6, Math.PI * 1.85]) {
+      ctx.beginPath();
+      ctx.moveTo(x + w / 2, baseY - h);
+      ctx.lineTo(x + w / 2 + Math.cos(a) * w / 2, baseY - h + Math.sin(a) * w / 2);
+      ctx.stroke();
+    }
+    rect(x + w / 2 - 5 * scale, baseY - h - w / 2 - 6 * scale, 10 * scale, 8 * scale, '#7d7264');
+    // Vertical fill pipe on the right side with elbow joints.
+    const pipeX = x + w + 4 * scale;
+    rect(pipeX, baseY - h + 10 * scale, 6 * scale, h - 10 * scale, '#6b6259');
+    rect(pipeX, baseY - h + 10 * scale, 2 * scale, h - 10 * scale, '#8a7f72');
+    rect(pipeX - 4 * scale, baseY - h + 10 * scale, 10 * scale, 6 * scale, '#5d5347');
+    rect(pipeX - 1 * scale, baseY - h * 0.5, 8 * scale, 5 * scale, '#5d5347');
+    // Ladder up the left side with safety hoops near the top.
     ctx.fillStyle = '#5d5347';
     ctx.fillRect(x + 6 * scale, baseY - h + 24 * scale, 3 * scale, h - 24 * scale);
     ctx.fillRect(x + 16 * scale, baseY - h + 24 * scale, 3 * scale, h - 24 * scale);
     for (let ry = baseY - h + 34 * scale; ry < baseY - 8 * scale; ry += 16 * scale) {
       ctx.fillRect(x + 6 * scale, ry, 13 * scale, 3 * scale);
     }
+    ctx.strokeStyle = 'rgba(93, 83, 71, 0.7)';
+    ctx.lineWidth = 2 * scale;
+    for (let hy = baseY - h + 40 * scale; hy < baseY - h + 110 * scale; hy += 24 * scale) {
+      ctx.beginPath();
+      ctx.arc(x + 11 * scale, hy, 10 * scale, 0, Math.PI);
+      ctx.stroke();
+    }
+    // Concrete foot ring.
+    rect(x - 4 * scale, baseY - 8 * scale, w + 8 * scale, 8 * scale, '#7d7264');
+    rect(x - 4 * scale, baseY - 8 * scale, w + 8 * scale, 2 * scale, '#9a8f82');
   }
 
   function drawWindmill(x, baseY, scale, time) {
+    propShadow(x, 90 * scale, baseY);
     const h = 210 * scale;
     ctx.strokeStyle = '#4a3428';
     ctx.lineWidth = 7 * scale;
@@ -405,6 +677,7 @@ export function createRenderer(canvas, sprites) {
   }
 
   function drawTree(x, baseY, scale, seed) {
+    propShadow(x, 70 * scale, baseY);
     // Trunk with a taper and two branches.
     rect(x - 5 * scale, baseY - 52 * scale, 10 * scale, 52 * scale, '#4a2e1c');
     rect(x - 5 * scale, baseY - 52 * scale, 4 * scale, 52 * scale, '#5d3a24');
@@ -437,6 +710,7 @@ export function createRenderer(canvas, sprites) {
   }
 
   function drawKitchenProps(x, baseY, scale, seed, time) {
+    propShadow(x + 150 * scale, 320 * scale, baseY);
     // A giant oven silhouette with a glowing mouth and a smoking chimney.
     const w = 170 * scale;
     const h = 130 * scale;
@@ -482,25 +756,112 @@ export function createRenderer(canvas, sprites) {
     }
   }
 
+  function drawCornfield(x, baseY, scale, seed) {
+    propShadow(x + 70 * scale, 160 * scale, baseY);
+    // Row of corn stalks with leaves and ears.
+    for (let s = 0; s < 7; s += 1) {
+      const sx = x + s * 20 * scale + hash(seed * 7 + s) * 6 * scale;
+      const sh = (62 + hash(seed * 11 + s * 3) * 26) * scale;
+      rect(sx, baseY - sh, 4 * scale, sh, '#5d7a3a');
+      rect(sx + 1 * scale, baseY - sh, 2 * scale, sh, '#7a9a4a');
+      // Leaves: stepped blades angling out.
+      ctx.fillStyle = '#6b8f3f';
+      ctx.fillRect(sx - 10 * scale, baseY - sh * 0.62, 11 * scale, 4 * scale);
+      ctx.fillRect(sx + 3 * scale, baseY - sh * 0.45, 11 * scale, 4 * scale);
+      ctx.fillRect(sx - 8 * scale, baseY - sh * 0.3, 9 * scale, 3 * scale);
+      // Tassel on top and a corn ear mid stalk.
+      rect(sx - 2 * scale, baseY - sh - 8 * scale, 8 * scale, 8 * scale, '#d9b06a');
+      if (hash(seed * 13 + s) > 0.35) {
+        rect(sx + 4 * scale, baseY - sh * 0.55, 7 * scale, 12 * scale, '#f2c94c');
+        rect(sx + 4 * scale, baseY - sh * 0.55 + 9 * scale, 7 * scale, 4 * scale, '#6b8f3f');
+      }
+    }
+  }
+
+  function drawSunflowers(x, baseY, scale, seed) {
+    propShadow(x + 50 * scale, 120 * scale, baseY);
+    for (let s = 0; s < 5; s += 1) {
+      const sx = x + s * 22 * scale + hash(seed * 17 + s) * 8 * scale;
+      const sh = (52 + hash(seed * 19 + s * 7) * 24) * scale;
+      rect(sx + 4 * scale, baseY - sh, 4 * scale, sh, '#5d7a3a');
+      ctx.fillStyle = '#6b8f3f';
+      ctx.fillRect(sx - 6 * scale, baseY - sh * 0.4, 11 * scale, 4 * scale);
+      ctx.fillRect(sx + 8 * scale, baseY - sh * 0.55, 11 * scale, 4 * scale);
+      // Flower head: petal ring plus dark centre.
+      const cx = sx + 6 * scale;
+      const cy = baseY - sh - 8 * scale;
+      ctx.fillStyle = '#e8c15a';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 11 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f7d98a';
+      ctx.beginPath();
+      ctx.arc(cx - 3 * scale, cy - 3 * scale, 6 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#5d3a1e';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 6 * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawHaystack(x, baseY, scale, seed) {
+    propShadow(x + 45 * scale, 110 * scale, baseY);
+    // Central pole poking through the top.
+    rect(x + 42 * scale, baseY - 108 * scale, 5 * scale, 108 * scale, '#7a5230');
+    // Straw mound: layered stepped dome in three tones.
+    const layers = [
+      { y: 0, w: 92, c: '#c99a3c' },
+      { y: 16, w: 80, c: '#e8c15a' },
+      { y: 32, w: 66, c: '#d9a84c' },
+      { y: 48, w: 50, c: '#e8c15a' },
+      { y: 64, w: 34, c: '#c99a3c' },
+      { y: 78, w: 20, c: '#e8c15a' },
+    ];
+    for (const layer of layers) {
+      const lw = layer.w * scale;
+      rect(x + (92 * scale - lw) / 2, baseY - (layer.y + 16) * scale, lw, 16 * scale, layer.c);
+    }
+    // Straw streaks, stable per stack.
+    ctx.fillStyle = 'rgba(138, 90, 51, 0.35)';
+    for (let s = 0; s < 10; s += 1) {
+      const sx = x + hash(seed * 23 + s * 7) * 80 * scale;
+      const sy = baseY - (8 + hash(seed * 29 + s) * 70) * scale;
+      ctx.fillRect(sx, sy, 14 * scale, 3 * scale);
+    }
+    // Loose straw scattered at the foot.
+    ctx.fillStyle = '#e8c15a';
+    for (let s = 0; s < 6; s += 1) {
+      const sx = x - 10 * scale + hash(seed * 31 + s * 3) * 110 * scale;
+      ctx.fillRect(sx, baseY - 4 * scale, 10 * scale, 3 * scale);
+    }
+  }
+
   function drawMidProps(scroll, stage, time) {
-    const span = 720;
+    const span = 620;
     const offset = (scroll * 0.55) % span;
     const first = Math.floor((scroll * 0.55) / span);
     const iFrom = Math.floor(VIEW.x0 / span) - 1;
     const iTo = Math.ceil(VIEW.x1 / span) + 1;
     for (let i = iFrom; i < iTo; i += 1) {
       const seg = first + i;
-      const x = i * span - offset + hash(seg * 3) * 180;
-      const kind = Math.floor(hash(seg * 11) * 4);
+      const x = i * span - offset + hash(seg * 3) * 150;
+      const kind = Math.floor(hash(seg * 11) * 7);
       if (stage === 2) {
         if (kind === 0) drawKitchenProps(x, FIELD.groundY, 1, seg, time);
         else if (kind === 1) drawTree(x + 60, FIELD.groundY, 1.1, seg);
-        else if (kind === 2) drawBarn(x, FIELD.groundY, 0.9);
-        else drawSilo(x + 40, FIELD.groundY, 0.9);
-      } else if (kind === 0) drawBarn(x, FIELD.groundY, 1);
-      else if (kind === 1) drawSilo(x + 40, FIELD.groundY, 1);
+        else if (kind === 2) drawBarn(x, FIELD.groundY, 0.9, time, seg);
+        else if (kind === 3) drawSilo(x + 40, FIELD.groundY, 0.9, seg);
+        else if (kind === 4) drawCornfield(x, FIELD.groundY, 1, seg);
+        else if (kind === 5) drawHaystack(x + 20, FIELD.groundY, 1, seg);
+        else drawSunflowers(x + 20, FIELD.groundY, 1, seg);
+      } else if (kind === 0) drawBarn(x, FIELD.groundY, 1, time, seg);
+      else if (kind === 1) drawSilo(x + 40, FIELD.groundY, 1, seg);
       else if (kind === 2) drawWindmill(x + 80, FIELD.groundY, 1, time);
-      else drawTree(x + 60, FIELD.groundY, 1.2, seg);
+      else if (kind === 3) drawTree(x + 60, FIELD.groundY, 1.2, seg);
+      else if (kind === 4) drawCornfield(x, FIELD.groundY, 1, seg);
+      else if (kind === 5) drawSunflowers(x + 20, FIELD.groundY, 1, seg);
+      else drawHaystack(x + 20, FIELD.groundY, 1, seg);
     }
   }
 
@@ -715,7 +1076,7 @@ export function createRenderer(canvas, sprites) {
       if (screenX < VIEW.x0 - 220 || screenX > VIEW.x1 + 60) continue;
       if (o.kind === 'knife') {
         const sprite = sprites.knife;
-        const cy = FIELD.groundY - 56 - o.height / 2;
+        const cy = FIELD.groundY - (o.knifeH ?? 56) - o.height / 2;
         ctx.save();
         ctx.translate(screenX + o.width / 2, cy);
         ctx.rotate(o.spin);
@@ -1194,6 +1555,11 @@ export function createRenderer(canvas, sprites) {
     drawClouds(state.scroll, state.time);
     drawBirds(state.scroll, state.time);
     drawHills(state.scroll, state.stage);
+    // Warm haze band just above the ground line for atmospheric depth.
+    ctx.fillStyle = 'rgba(242, 165, 65, 0.10)';
+    ctx.fillRect(VIEW.x0, FIELD.groundY - 46, VIEW.x1 - VIEW.x0, 46);
+    ctx.fillStyle = 'rgba(255, 190, 110, 0.07)';
+    ctx.fillRect(VIEW.x0, FIELD.groundY - 70, VIEW.x1 - VIEW.x0, 24);
     drawMidProps(state.scroll, state.stage, state.time);
     drawFenceLine(state.scroll);
     drawGround(state.scroll, state.stage);

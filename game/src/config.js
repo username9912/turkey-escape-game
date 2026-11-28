@@ -24,17 +24,17 @@ export const TURKEY = {
   height: 76,
   duckHeight: 46,
   gravity: 2300,
-  holdGravityScale: 0.52, // holding jump while rising floats a little longer
-  jumpVelocity: -1010,
-  flapVelocity: -740,
+  holdGravityScale: 0.62, // holding jump while rising floats a little longer
+  jumpVelocity: -880,
+  flapVelocity: -620,
   fastFallVelocity: 1500,
   runFrameSeconds: 0.09,
 };
 
 export const RUN = {
-  startSpeed: 330, // px/s of world scroll
-  stageSpeedBonus: 55, // added per stage
-  maxSpeed: 560,
+  startSpeed: 360, // px/s of world scroll
+  stageSpeedBonus: 70, // added per stage
+  maxSpeed: 640,
   stumbleScale: 0.5, // speed multiplier while stumbling
   stumbleSeconds: 0.75,
   invulnerableSeconds: 1.4,
@@ -45,9 +45,9 @@ export const FARMER = {
   maxGap: 460,
   catchGap: 52,
   resetGap: 320,
-  creepPerSecond: 7, // he gains a little ground every second, more each stage
-  creepStageBonus: 4,
-  stumbleGain: 110, // px he gains when the turkey trips
+  creepPerSecond: 11, // he gains a little ground every second, more each stage
+  creepStageBonus: 6,
+  stumbleGain: 130, // px he gains when the turkey trips
   cornLoss: 70, // px he falls back when the turkey snatches corn
   catchInvulnerableSeconds: 2.2,
 };
@@ -62,20 +62,24 @@ export const SCORE = {
 
 /** Obstacle catalogue: size, and which stages it appears in. */
 export const OBSTACLES = {
-  fence: { width: 56, height: 66, stages: [0, 1, 2], weight: 3 },
+  fence: { width: 56, height: 74, stages: [0, 1, 2], weight: 3 },
   pumpkin: { width: 50, height: 40, stages: [0, 1, 2], weight: 3 },
-  crates: { width: 76, height: 82, stages: [0, 1, 2], weight: 2 },
-  oven: { width: 118, height: 92, stages: [1, 2], weight: 2 },
+  crates: { width: 76, height: 96, stages: [0, 1, 2], weight: 2 },
+  oven: { width: 118, height: 100, stages: [1, 2], weight: 2 },
   knife: { width: 58, height: 20, stages: [0, 1, 2], weight: 3, flies: true },
-  haybale: { width: 62, height: 62, stages: [1, 2], weight: 2, rolls: true },
+  haybale: { width: 62, height: 70, stages: [1, 2], weight: 2, rolls: true },
+  scarecrow: { width: 60, height: 104, stages: [0, 1, 2], weight: 2 },
+  barrels: { width: 84, height: 78, stages: [0, 1, 2], weight: 2 },
 };
 
 export const SPAWN = {
-  minGapSeconds: 1.12, // travel time between obstacles, shrinks per stage
-  gapStageScale: 0.85,
-  gapJitterSeconds: 0.65,
+  minGapSeconds: 0.92, // travel time between obstacles, shrinks per stage
+  gapStageScale: 0.82,
+  gapJitterSeconds: 0.45,
   cornChance: 0.5, // a corn cob often floats near an obstacle
   cornGapSeconds: 1.6,
+  patternChance: 0.32, // chance a spawn becomes a two obstacle phrase
+  cornTrailChance: 0.4, // chance a free corn spawn becomes a 3 cob arc trail
 };
 
 /** How many world objects can exist at once; pools are allocated at boot. */

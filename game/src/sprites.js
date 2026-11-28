@@ -374,6 +374,88 @@ const CORN = [
   '...HH...',
 ];
 
+const SCARECROW_PALETTE = {
+  K: '#2e1c12',
+  S: '#e8c15a', // straw hat
+  s: '#c99a3c', // hat shade
+  F: '#d9b06a', // burlap head
+  f: '#b08a4a', // burlap shade
+  E: '#1c1410', // button eyes
+  R: '#b0402f', // plaid shirt
+  r: '#8a3226', // plaid shade
+  q: '#d96a4f', // plaid light
+  W: '#9a6b3f', // wood post
+  w: '#7a5230', // wood shade
+  C: '#241a2e', // crow body
+  c: '#4a3a5a', // crow light
+  Y: '#e8a33c', // crow beak
+  o: '#f2b56b', // rim light
+};
+
+// Scarecrow: straw hat, burlap head, plaid shirt on a post, crow on one arm.
+const SCARECROW = [
+  '.....SSSSSS.....',
+  '...SSSSSSSSSS...',
+  '..SssssssssssS..',
+  '.....FFFFFF.....',
+  '....FEFFFEF.....',
+  '....FFFFFFf.....',
+  '.....FFFF.......',
+  '..RRRRRRRRRR....',
+  '.RqRrRRRRRrRq...',
+  '.RrRRRRRRRRrR.CC',
+  'WWWWWWWWWWWWW.CcY',
+  '.RrRRRRRRRRrR...',
+  '..RRRRRRRRRR....',
+  '.....WwwW.......',
+  '.....WwwW.......',
+  '.....WwwW.......',
+  '.....WwwW.......',
+  '....WWwwWW......',
+  '...WWwwwwWW.....',
+  '..WWwwWWwwWW....',
+  '...WWwwwwWW.....',
+  '.....WwwW.......',
+  '.....WwwW.......',
+  '....WWWWWW......',
+  '...WWWWWWWW.....',
+  '..WWWWWWWWWW....',
+];
+
+const BARREL_PALETTE = {
+  K: '#2e1c12',
+  W: '#9a6b3f',
+  w: '#7a5230',
+  L: '#b5854f',
+  I: '#4a4a55', // iron ring
+  i: '#2e2e36', // iron shade
+  o: '#f2b56b', // rim light
+};
+
+// Three wooden barrels stacked in a pyramid with iron rings.
+const BARRELS = [
+  '.......WWWWWWWW.......',
+  '......WLWWWWWWWo......',
+  '......WWwWWWWWW.......',
+  '.....IIIIIIIIIII......',
+  '......WWWWWWWW........',
+  '......WLWWWWWWo.......',
+  '......WWwWWWWWW.......',
+  '.....IIIIIIIIIII......',
+  '......WWWWWWWW........',
+  '......WWWWWWWW........',
+  '...WWWWWWWW..WWWWWWWW...',
+  '..WLWWWWWWo..WLWWWWWWo..',
+  '..WWwWWWWWW..WWwWWWWWW..',
+  '.IIIIIIIIII..IIIIIIIIII.',
+  '..WWWWWWWW....WWWWWWWW..',
+  '..WLWWWWWWo..WLWWWWWWo..',
+  '..WWwWWWWWW..WWwWWWWWW..',
+  '.IIIIIIIIII..IIIIIIIIII.',
+  '..WWWWWWWW....WWWWWWWW..',
+  '..WWWWWWWW....WWWWWWWW..',
+];
+
 const FEATHER_PALETTE = {
   K: '#2e1c12',
   W: '#f7ead1',
@@ -441,6 +523,8 @@ export function createSprites() {
     oven: bake(OVEN, OVEN_PALETTE, 4),
     knife: bake(KNIFE, KNIFE_PALETTE, 4),
     haybale: bake(HAYBALE, HAY_PALETTE, 4),
+    scarecrow: bake(SCARECROW, SCARECROW_PALETTE, 4),
+    barrels: bake(BARRELS, BARREL_PALETTE, 4),
     corn: bake(CORN, CORN_PALETTE, 4),
     feather: bake(FEATHER, FEATHER_PALETTE, 4),
   };

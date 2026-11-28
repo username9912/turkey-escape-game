@@ -21,15 +21,17 @@ export const EVENT_WIN = 256;
 export const EVENT_OVER = 512;
 export const EVENT_SHOUT = 1024;
 
-const KNIFE_EXTRA_SPEED = 150; // px/s a thrown knife gains on the world
+const KNIFE_EXTRA_SPEED = 185; // px/s a thrown knife gains on the world
 const BALE_EXTRA_SPEED = 55; // px/s a rolling hay bale gains
-const KNIFE_HEIGHT_ABOVE_GROUND = 56; // knife band: clears a ducking turkey, not a standing one
-const NEAR_MISS_CLEARANCE = 30;
+const KNIFE_HEIGHT_ABOVE_GROUND = 56; // fallback knife band if an old slot has no knifeH
+const NEAR_MISS_CLEARANCE = 38;
+const JUMP_BUFFER_SECONDS = 0.12;
+const COYOTE_SECONDS = 0.08;
 const SHOUT_GAP = 165;
 const SHOUT_COOLDOWN = 2.4;
 
 function makeObstacle() {
-  return { active: false, kind: 'fence', worldX: 0, width: 0, height: 0, passed: false, nearCounted: false, spin: 0 };
+  return { active: false, kind: 'fence', worldX: 0, width: 0, height: 0, passed: false, nearCounted: false, spin: 0, knifeH: KNIFE_HEIGHT_ABOVE_GROUND };
 }
 
 function makeCorn() {
@@ -55,7 +57,7 @@ export function createWorld(random) {
     feathers: FEATHERS,
     stage: 0,
     speed: RUN.startSpeed,
-    turkey: { height: 0, vy: 0, grounded: true, ducking: false, flapped: false, runTime: 0 },
+    turkey: { height: 0, vy: 0, grounded: true, ducking: false, flapped: false, runTime: 0, jumpBuffer: 0, coyoteTimer: 0 },
     farmer: { gap: FARMER.startGap, runTime: 0, shoutTimer: 0, shoutCooldown: 0 },
     obstacles,
     corns,
@@ -89,6 +91,8 @@ export function createWorld(random) {
     state.turkey.ducking = false;
     state.turkey.flapped = false;
     state.turkey.runTime = 0;
+    state.turkey.jumpBuffer = 0;
+    state.turkey.coyoteTimer = 0;
     state.farmer.gap = FARMER.startGap;
     state.farmer.runTime = 0;
     state.farmer.shoutTimer = 0;
@@ -145,16 +149,20 @@ export function createWorld(random) {
     return stage;
   }
 
-  function spawnObstacle(atX) {
-    const kinds = Object.keys(OBSTACLES).filter((kind) => OBSTACLES[kind].stages.includes(state.stage));
+  function pickObstacleKind(filterFn) {
+    const kinds = Object.keys(OBSTACLES).filter((kind) => OBSTACLES[kind].stages.includes(state.stage) && (!filterFn || filterFn(kind, OBSTACLES[kind])));
     const weighted = [];
     for (const kind of kinds) {
       for (let i = 0; i < OBSTACLES[kind].weight; i += 1) weighted.push(kind);
     }
-    const kind = pick(random, weighted);
+    return weighted.length ? pick(random, weighted) : 'fence';
+  }
+
+  function spawnObstacle(atX, forcedKind) {
+    const kind = forcedKind ?? pickObstacleKind(null);
     const spec = OBSTACLES[kind];
     const slot = obstacles.find((o) => !o.active);
-    if (!slot) return;
+    if (!slot) return null;
     slot.active = true;
     slot.kind = kind;
     slot.width = spec.width;
@@ -163,10 +171,12 @@ export function createWorld(random) {
     slot.passed = false;
     slot.nearCounted = false;
     slot.spin = range(random, 0, Math.PI * 2);
+    slot.knifeH = pick(random, [52, 68]);
     // A corn cob often floats in the jump arc over a ground obstacle.
     if (!spec.flies && random() < SPAWN.cornChance) {
-      spawnCorn(slot.worldX + slot.width / 2, spec.height + 56);
+      spawnCorn(slot.worldX + slot.width / 2, spec.height + 34);
     }
+    return slot;
   }
 
   function spawnCorn(worldX, heightAboveGround) {
@@ -174,8 +184,17 @@ export function createWorld(random) {
     if (!slot) return;
     slot.active = true;
     slot.worldX = worldX ?? state.scroll + FIELD.width + 120;
-    slot.heightAboveGround = heightAboveGround ?? pick(random, [44, 96, 150]);
+    slot.heightAboveGround = heightAboveGround ?? pick(random, [52, 120, 195]);
     slot.bobPhase = range(random, 0, Math.PI * 2);
+  }
+
+  function spawnCornTrail() {
+    const baseX = state.scroll + FIELD.width + 120;
+    const arcs = [[52, 120, 52], [120, 195, 120]];
+    const arc = pick(random, arcs);
+    for (let i = 0; i < 3; i += 1) {
+      spawnCorn(baseX + i * 56, arc[i]);
+    }
   }
 
   function turkeyBox() {
@@ -191,11 +210,12 @@ export function createWorld(random) {
   function obstacleBox(o) {
     const screenX = o.worldX - state.scroll + TURKEY.x;
     if (o.kind === 'knife') {
+      const kh = o.knifeH ?? KNIFE_HEIGHT_ABOVE_GROUND;
       return {
         left: screenX + 4,
         right: screenX + o.width - 4,
-        bottom: KNIFE_HEIGHT_ABOVE_GROUND,
-        top: KNIFE_HEIGHT_ABOVE_GROUND + o.height,
+        bottom: kh,
+        top: kh + o.height,
       };
     }
     return {
@@ -215,16 +235,27 @@ export function createWorld(random) {
     t.runTime += dt;
     t.ducking = input.duckHeld;
 
-    if (input.jumpPressed) {
-      if (t.grounded) {
+    // Jump buffering: a press just before landing still counts.
+    if (input.jumpPressed) t.jumpBuffer = JUMP_BUFFER_SECONDS;
+    else t.jumpBuffer = Math.max(0, t.jumpBuffer - dt);
+    // Coyote time: a short grace window after leaving the ground.
+    if (t.grounded) t.coyoteTimer = COYOTE_SECONDS;
+    else t.coyoteTimer = Math.max(0, t.coyoteTimer - dt);
+
+    const wantsJump = t.jumpBuffer > 0;
+    if (wantsJump) {
+      if (t.grounded || t.coyoteTimer > 0) {
         t.vy = TURKEY.jumpVelocity;
         t.grounded = false;
         t.flapped = false;
+        t.jumpBuffer = 0;
+        t.coyoteTimer = 0;
         events |= EVENT_JUMP;
         burst('dust', TURKEY.x + 30, 6, 5, 90, 0.4, 4, 40);
-      } else if (!t.flapped) {
+      } else if (!t.flapped && input.jumpPressed) {
         t.vy = TURKEY.flapVelocity;
         t.flapped = true;
+        t.jumpBuffer = 0;
         events |= EVENT_FLAP;
         burst('feather', TURKEY.x + 44, t.height + 30, 4, 70, 0.7, 5, -30);
       }
@@ -242,6 +273,15 @@ export function createWorld(random) {
         t.grounded = true;
         events |= EVENT_LAND;
         burst('dust', TURKEY.x + 40, 4, 6, 110, 0.45, 4, 30);
+        // Buffered jump fires right on landing.
+        if (t.jumpBuffer > 0) {
+          t.vy = TURKEY.jumpVelocity;
+          t.grounded = false;
+          t.flapped = false;
+          t.jumpBuffer = 0;
+          events |= EVENT_JUMP;
+          burst('dust', TURKEY.x + 30, 6, 5, 90, 0.4, 4, 40);
+        }
       }
     }
     return events;
@@ -322,19 +362,30 @@ export function createWorld(random) {
 
   function stepCorns(dt, events) {
     const box = turkeyBox();
+    const turkeyCx = TURKEY.x + TURKEY.width / 2;
+    const turkeyCy = state.turkey.height + 30;
     for (const c of corns) {
       if (!c.active) continue;
       c.bobPhase += dt * 3;
-      const screenX = c.worldX - state.scroll + TURKEY.x;
+      let screenX = c.worldX - state.scroll + TURKEY.x;
       if (screenX < -120) {
         c.active = false;
         continue;
       }
+      // Light magnet: nearby corn drifts toward the turkey.
+      const dx = turkeyCx - screenX;
+      const dy = turkeyCy - c.heightAboveGround;
+      if (Math.abs(dx) < 64 && Math.abs(dy) < 60) {
+        const pull = 90 * dt;
+        c.worldX += Math.sign(dx) * Math.min(pull, Math.abs(dx));
+        c.heightAboveGround += Math.sign(dy) * Math.min(pull, Math.abs(dy));
+        screenX = c.worldX - state.scroll + TURKEY.x;
+      }
       const cornBox = {
-        left: screenX - 12,
-        right: screenX + 12,
-        bottom: c.heightAboveGround - 14,
-        top: c.heightAboveGround + 20,
+        left: screenX - 20,
+        right: screenX + 20,
+        bottom: c.heightAboveGround - 22,
+        top: c.heightAboveGround + 28,
       };
       if (overlaps(box, cornBox)) {
         c.active = false;
@@ -415,7 +466,9 @@ export function createWorld(random) {
 
     state.stumbleTimer = Math.max(0, state.stumbleTimer - dt);
     state.invulnTimer = Math.max(0, state.invulnTimer - dt);
-    const baseSpeed = Math.min(RUN.maxSpeed, RUN.startSpeed + state.stage * RUN.stageSpeedBonus);
+    const stageDistM = Math.max(0, state.distanceM - STAGE_METRES[state.stage]);
+    const intraRamp = Math.min(45, stageDistM * 0.09);
+    const baseSpeed = Math.min(RUN.maxSpeed, RUN.startSpeed + state.stage * RUN.stageSpeedBonus + intraRamp);
     state.speed = state.stumbleTimer > 0 ? baseSpeed * RUN.stumbleScale : baseSpeed;
     state.scroll += state.speed * dt;
     state.distanceM = state.scroll / PX_PER_METRE;
@@ -446,18 +499,47 @@ export function createWorld(random) {
 
     // Distance-based spawning: the next obstacle appears a fair run of pixels
     // after the last, whatever the current speed (a stumble must not bunch
-    // obstacles together).
+    // obstacles together). Sometimes a two obstacle phrase spawns instead,
+    // with a gap sized from the tap jump airtime so it stays solvable.
     const spawnLine = state.scroll + FIELD.width + 120;
     if (spawnLine >= nextSpawnX) {
-      spawnObstacle(nextSpawnX);
-      const baseSpeed = Math.min(RUN.maxSpeed, RUN.startSpeed + state.stage * RUN.stageSpeedBonus);
+      const stageDistM2 = Math.max(0, state.distanceM - STAGE_METRES[state.stage]);
+      const curBase = Math.min(RUN.maxSpeed, RUN.startSpeed + state.stage * RUN.stageSpeedBonus + Math.min(45, stageDistM2 * 0.09));
+      let phraseEndX = nextSpawnX;
+      if (random() < SPAWN.patternChance) {
+        const pattern = Math.floor(random() * 3);
+        // Fair gap: tap jump airtime about 0.72s plus reaction 0.45s.
+        const fairGap = Math.max(300, curBase * 0.72);
+        const reactionGap = curBase * 0.45;
+        const innerGap = Math.max(fairGap, reactionGap);
+        if (pattern === 0) {
+          const a = spawnObstacle(nextSpawnX, pickObstacleKind((k, s) => !s.flies));
+          const ax = a ? a.worldX + a.width : nextSpawnX + 60;
+          const b = spawnObstacle(ax + innerGap, pickObstacleKind((k, s) => !s.flies));
+          phraseEndX = b ? b.worldX + b.width : ax + innerGap + 60;
+        } else if (pattern === 1) {
+          const a = spawnObstacle(nextSpawnX, 'knife');
+          const ax = a ? a.worldX + a.width : nextSpawnX + 58;
+          const b = spawnObstacle(ax + innerGap, pickObstacleKind((k, s) => !s.flies));
+          phraseEndX = b ? b.worldX + b.width : ax + innerGap + 60;
+        } else {
+          const a = spawnObstacle(nextSpawnX, pickObstacleKind((k, s) => !s.flies));
+          const ax = a ? a.worldX + a.width : nextSpawnX + 60;
+          const b = spawnObstacle(ax + innerGap, 'knife');
+          phraseEndX = b ? b.worldX + b.width : ax + innerGap + 58;
+        }
+      } else {
+        const single = spawnObstacle(nextSpawnX);
+        phraseEndX = single ? single.worldX + single.width : nextSpawnX + 60;
+      }
       const gapSeconds = SPAWN.minGapSeconds * Math.pow(SPAWN.gapStageScale, state.stage)
         + range(random, 0, SPAWN.gapJitterSeconds);
-      nextSpawnX += Math.max(400, baseSpeed * gapSeconds);
+      nextSpawnX = phraseEndX + Math.max(340, curBase * gapSeconds);
     }
     cornTimer -= dt;
     if (cornTimer <= 0) {
-      spawnCorn();
+      if (random() < SPAWN.cornTrailChance) spawnCornTrail();
+      else spawnCorn();
       cornTimer = SPAWN.cornGapSeconds + range(random, 0, 1.2);
     }
 
