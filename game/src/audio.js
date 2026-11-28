@@ -4,7 +4,7 @@
 
 /** A short chiptune loop: square-wave lead over a triangle bass, in A minor. */
 const MELODY = [
-  // [note Hz, beats] — a bouncy farmyard riff
+  // [note Hz, beats] - a bouncy farmyard riff
   [440, 1], [523.25, 1], [659.25, 1], [523.25, 1],
   [587.33, 1], [659.25, 1], [783.99, 2],
   [659.25, 1], [587.33, 1], [523.25, 1], [440, 1],
@@ -157,7 +157,7 @@ export function createAudio() {
       tone(1046.5, 0.1, { type: 'square', volume: 0.08 });
     },
     farmerShout() {
-      // A gruff "HEY!" — two sawtooth bursts, pitch dropping.
+      // A gruff "HEY!" - two sawtooth bursts, pitch dropping.
       tone(210, 0.12, { type: 'sawtooth', volume: 0.16, slideTo: 150 });
       tone(180, 0.18, { type: 'sawtooth', volume: 0.16, slideTo: 110, delay: 0.14 });
     },
