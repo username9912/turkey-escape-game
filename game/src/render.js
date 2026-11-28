@@ -281,6 +281,10 @@ export function createRenderer(canvas, sprites) {
       const x = Math.round((i * farmGap - fOffset + hash(seg * 67) * 90) / 20) * 20;
       const h = hillHeight(x + scroll * 0.18, 40) * 0.8 + 30;
       const baseY = FIELD.groundY - h + 9;
+      // Skip when the near hill in front would cover the house base:
+      // a roof poking over the near crest reads as floating.
+      const nearCrestY = FIELD.groundY - hillHeight(x + 13 + scroll * 0.3, 0);
+      if (nearCrestY < baseY + 4) continue;
       rect(x, baseY - 23, 26, 23, mix(sky.hills, '#7a3226', 0.5));
       ctx.fillStyle = mix(sky.hills, '#2e120c', 0.5);
       ctx.beginPath();
@@ -303,6 +307,10 @@ export function createRenderer(canvas, sprites) {
       const x = Math.round((i * treeGap - tOffset + hash(seg * 23) * 60) / 20) * 20;
       const h = hillHeight(x + scroll * 0.18, 40) * 0.8 + 30;
       const baseY = FIELD.groundY - h + 6;
+      // Same occlusion skip as the farms: a canopy with its trunk hidden
+      // behind the near hill reads as a floating square.
+      const nearCrestY = FIELD.groundY - hillHeight(x + scroll * 0.3, 0);
+      if (nearCrestY < baseY + 4) continue;
       const s = 10 + hash(seg * 29) * 10;
       // Trunk runs down into the crest so the tree never floats.
       ctx.fillRect(x, baseY - s * 1.6, 4, s * 1.6 + 4);
